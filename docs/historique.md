@@ -545,3 +545,43 @@ au fork #21 vers `refonte-multiplateforme` :
   d'Hydrogen (l'enveloppe avance aussi sur les trames du tampon audio d'avant la note) : non
   reproduite pour l'instant.
 
+---
+
+## 2026-12-22 — Fusion de la PR #21, releases automatiques, réglages d'échantillon
+
+> reprends tout ce que tu faisais avant de t'arrêter
+
+- CI verte sur les trois derniers commits (dont le nouveau job « Moteur sous sanitizers ») :
+  **PR #21 fusionnée** dans `refonte-multiplateforme` (`fb0cd5b`). Elle a fermé 13 tickets
+  (#2 à #11, #14, #16, #18). La PR #3 vers blgms porte maintenant 21 commits, toujours fusionnable.
+- **Releases automatiques** (#17, PR #23) : un tag `vX.Y.Z` vérifie la version et le CHANGELOG,
+  lance les tests, construit APK, Linux, Windows, guide HTML, didacticiel PDF et empreintes, puis
+  crée une release **en brouillon**. L'APK n'est signé que si la clé est dans les secrets du dépôt
+  (rien n'y a été mis : la clé reste sur ton disque) ; sinon il est joint non signé. Une release
+  publiée n'est jamais modifiée ; un mode « essai » construit tout sans rien publier.
+  `tools/release/set-version.sh` change la version aux trois endroits où elle est écrite, et un
+  test vérifie qu'ils restent égaux.
+- **Idées de la PR #2 de blgms** (#19, PR #24) : presque tout existait déjà dans la refonte
+  (pause et arrêt distincts, note jouée à l'ajout, signature et tempo réglables, patterns
+  multiples, barre compacte). Ajouté : la prise en direct peut être gardée au tick près, sans
+  calage sur la grille, comme dans Hydrogen (Préférences).
+- **Réglages de l'éditeur d'échantillons d'Hydrogen joués** (#13 en partie, PR #25) : début, fin,
+  boucles avant/arrière/aller-retour et enveloppes de volume et de panoramique, appliqués au
+  chargement comme dans Hydrogen. Vérifié sur une chanson de test d'Hydrogen (caisse claire
+  bouclée trois fois : 19 526 trames, comme Hydrogen). Le fuzzing sous UBSan a trouvé un
+  débordement d'entier dans ce nouveau code sur des valeurs aberrantes : corrigé avant la fusion.
+- **#22** : analyse consignée dans le ticket. L'écart restant sur `test_adsr` vient d'une
+  particularité de l'ADSR d'Hydrogen, qui dépend de la taille de son tampon audio. Elle ne joue
+  que sur les instruments avec une attaque ou un déclin réglés ; proposé de ne pas la reproduire.
+- **Découpe d'`AppController`** (#15, première étape, PR #26) : les réglages sont lus et écrits
+  par `SettingsCodec` (testé par un aller-retour de chaque réglage), et le contenu en ligne vit
+  dans `OnlineContent`. Le contrôleur passe de 1 809 à 1 666 lignes, sans changement pour
+  l'interface ni les tests. Les pads de la DR-101 restent dans le contrôleur : trop liés au
+  routage MIDI et au moteur pour être sortis sans compliquer le code.
+- **Éditeur d'échantillon** (#13, PR #27) : Kit › couche › Éditer. Repères de début, de boucle et
+  de fin à faire glisser, sens et nombre de boucles, enveloppes de volume et de panoramique
+  dessinées sur le résultat recalculé par le moteur, écoute, annulation. Enregistré dans la
+  chanson au format d'Hydrogen. Vérifié par un test (forme d'onde avant et après réglages) et par
+  des captures d'écran sur téléphone et sur PC (titre coupé et boutons tronqués corrigés avant le
+  commit).
+
