@@ -23,6 +23,8 @@ object NativeBridge {
         builder: Long, instrument: Int, component: Int, componentGain: Float,
         minVelocity: Float, maxVelocity: Float, gain: Float, pitch: Float, path: String,
     ): Int
+    /** Éditeur d'échantillons d'Hydrogen pour la dernière couche ajoutée : [mode, début, boucle, fin, nombre], enveloppes (position, valeur). */
+    @JvmStatic external fun nKitLayerEdits(builder: Long, instrument: Int, component: Int, loops: IntArray, volume: IntArray, pan: IntArray)
     @JvmStatic external fun nKitCommit(handle: Long, builder: Long)
     @JvmStatic external fun nKitDiscard(builder: Long)
 

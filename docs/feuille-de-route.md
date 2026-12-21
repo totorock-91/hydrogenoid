@@ -36,7 +36,7 @@ attente de version.
 
 | Ticket | Sujet | Effort | État |
 |---|---|---|---|
-| [#13](https://github.com/totorock-91/hydrogenoid/issues/13) | Éditeur d'échantillons (bornes, boucles, enveloppes) | gros | à faire |
+| [#13](https://github.com/totorock-91/hydrogenoid/issues/13) | Éditeur d'échantillons (bornes, boucles, enveloppes) | gros | en partie : les réglages d'Hydrogen sont joués (PR #25 du fork) ; l'éditeur reste à faire |
 | [#14](https://github.com/totorock-91/hydrogenoid/issues/14) | Automation de vélocité du mode chanson | moyen | fait (PR #21 du fork) |
 | [#15](https://github.com/totorock-91/hydrogenoid/issues/15) | Découper `AppController` en modules | moyen | à faire |
 
