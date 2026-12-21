@@ -11,19 +11,20 @@ PC (Linux, Windows), avec une interface pensée pour le tactile.
 
 ### Android (Android 7 ou plus récent ; pensé pour un Redmi Note 10 5G sous Android 13)
 
-1. Copiez `Hydrogenoid-0.4.0.apk` sur le téléphone (câble USB, mail, cloud…).
+1. Copiez `Hydrogenoid-0.5.0-android.apk` sur le téléphone (câble USB, mail, cloud…).
 2. Ouvrez-le depuis le gestionnaire de fichiers. Android demande d'autoriser l'installation
    d'applications de cette source : acceptez (Paramètres › Applications › Accès spéciaux ›
    Installer des applications inconnues, sur MIUI).
 3. Lancez **Hydrogenoid**. Au premier lancement, les kits GMRockKit et TR808 sont installés.
 
 Les mises à jour s'installent par-dessus (même signature) : vos chansons sont conservées.
-L'application n'utilise Internet que pour les **kits en ligne** (§ 7), quand vous les demandez.
+L'application n'utilise Internet que pour les **kits en ligne** (§ 7) et les **patterns et chansons en
+ligne** (§ 8), quand vous les demandez.
 
 ### Linux (dont Bazzite)
 
 ```sh
-tar -xzf Hydrogenoid-0.4.0-linux-x64.tar.gz
+tar -xzf Hydrogenoid-0.5.0-linux-x64.tar.gz
 ./Hydrogenoid/installer.sh          # facultatif : copie dans ~/.local/opt + entrée de menu
 ./Hydrogenoid/bin/Hydrogenoid       # ou lancer depuis le menu des applications
 ```
@@ -34,7 +35,7 @@ l'onglet **Kit** avec la mention « Hydrogen ».
 
 ### Windows
 
-Décompressez `Hydrogenoid-0.4.0-windows-x64.zip`, puis double-cliquez sur
+Décompressez `Hydrogenoid-0.5.0-windows-x64.zip`, puis double-cliquez sur
 `Hydrogenoid\Hydrogenoid.bat`. Données : `%APPDATA%\Hydrogenoid`.
 
 ---
@@ -294,7 +295,7 @@ exports, téléchargements de kits, erreurs, décrochages audio, et plantages é
 
 ---
 
-## 12. Limites connues de la version 0.4.0
+## 12. Limites connues de la version 0.5.0
 
 - Éditeur d'échantillon : l'étirement Rubber Band d'Hydrogen n'est ni proposé ni joué (signalé
   dans le journal).

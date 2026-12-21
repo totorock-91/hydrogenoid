@@ -547,7 +547,7 @@ au fork #21 vers `refonte-multiplateforme` :
 
 ---
 
-## 2026-12-22 — Fusion de la PR #21, releases automatiques, réglages d'échantillon
+## 2026-12-21 — Fusion de la PR #21, releases automatiques, réglages d'échantillon
 
 > reprends tout ce que tu faisais avant de t'arrêter
 
