@@ -159,6 +159,13 @@ Onglet **Kit** :
 - **Instrument** : note MIDI (+ Apprendre), gain, hauteur, sensibilité à la vélocité, stop note,
   groupe d'étouffement (charleston ouverte/fermée), choix de l'échantillon (vélocité, tour de
   rôle, aléatoire), enveloppe ADSR, filtre passe-bas résonant, liste des couches.
+- **Éditer** (sur une couche) ouvre l'**éditeur d'échantillon**, comme celui d'Hydrogen :
+  glissez les repères de début (vert), de boucle (jaune) et de fin (rouge) sur la forme d'onde ;
+  choisissez le sens de la boucle (avant, arrière, aller-retour) et le nombre de passages en plus ;
+  dessinez une enveloppe de volume ou de panoramique sur le résultat (toucher : ajouter un point,
+  glisser : le déplacer, appui long : le retirer). **Appliquer et écouter** fait entendre la
+  couche ; **Annuler les changements** revient à l'état d'ouverture (↶ marche aussi). Les réglages
+  sont enregistrés dans la chanson et relus par Hydrogen.
 
 ---
 
@@ -289,9 +296,8 @@ exports, téléchargements de kits, erreurs, décrochages audio, et plantages é
 
 ## 12. Limites connues de la version 0.4.0
 
-- Pas encore d'éditeur d'échantillons. Les réglages faits dans celui d'Hydrogen (début, fin,
-  boucles avant/arrière/aller-retour, enveloppes de volume et de panoramique) sont joués comme
-  dans Hydrogen ; seul l'étirement Rubber Band ne l'est pas (signalé dans le journal).
+- Éditeur d'échantillon : l'étirement Rubber Band d'Hydrogen n'est ni proposé ni joué (signalé
+  dans le journal).
 - Les effets LADSPA d'Hydrogen ne sont pas joués (remplacés par le compresseur et la réverb par
   piste). L'automation de vélocité du mode chanson est jouée et exportée (WAV, MIDI) comme dans
   Hydrogen, mais pas encore modifiable dans l'interface.

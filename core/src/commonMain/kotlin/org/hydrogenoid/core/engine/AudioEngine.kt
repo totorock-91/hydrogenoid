@@ -41,6 +41,11 @@ enum class Interpolation(val label: String) {
     HERMITE("Hermite (plus fidèle aux aigus)"),
 }
 
+/** Forme d'onde d'un échantillon pour l'éditeur : pour chaque colonne, minimum et maximum (mono). */
+class SampleOverview(val frames: Int, val sampleRate: Int, val min: FloatArray, val max: FloatArray) {
+    val seconds: Float get() = if (sampleRate > 0) frames.toFloat() / sampleRate else 0f
+}
+
 /** État de la sortie audio : taille des tampons et latence estimée. */
 data class AudioInfo(
     val sampleRate: Int,
@@ -144,6 +149,8 @@ interface AudioEngine {
     fun audioInfo(): AudioInfo? = null
     /** Interpolation des notes transposées ou rééchantillonnées. */
     fun setInterpolation(mode: Interpolation) {}
+    /** Forme d'onde d'un fichier (après [edit] s'il est donné), ou null. Bloquant : hors du fil de l'interface. */
+    fun sampleOverview(path: String, buckets: Int, edit: org.hydrogenoid.core.model.SampleEdit?): SampleOverview? = null
     /** Tampon de sortie en trames, 0 = automatique. */
     fun setBufferFrames(frames: Int): Boolean = false
     /** PC : périphériques de sortie disponibles, et celui à utiliser ("" = celui du système). */

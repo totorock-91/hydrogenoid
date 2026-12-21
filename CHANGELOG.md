@@ -21,8 +21,12 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), num
 - Écrans étroits (moins de 380 dp) : barre de tempo compacte et boucle en icône, rien n'est coupé.
 - Journal (Android) : les alertes mémoire distinguent la mémoire faible pendant l'utilisation de
   la simple mise en arrière-plan.
-- Moteur natif : version 9 (décompte, latence, sortie audio, automation de vélocité, interpolation,
-  réglages d'échantillon).
+- Moteur natif : version 10 (décompte, latence, sortie audio, automation de vélocité, interpolation,
+  réglages et forme d'onde des échantillons).
+- **Éditeur d'échantillon** (Kit › couche › Éditer) : repères de début, de boucle et de fin sur la
+  forme d'onde, sens et nombre de boucles, enveloppes de volume et de panoramique dessinées sur
+  le résultat (recalculé par le moteur), écoute ; annulable, enregistré dans la chanson au format
+  d'Hydrogen.
 - **Réglages de l'éditeur d'échantillons d'Hydrogen joués** : début, fin, boucles (avant,
   arrière, aller-retour) et enveloppes de volume et de panoramique des couches éditées dans
   Hydrogen sont appliqués au chargement, comme Hydrogen 1.2 ; essayé sur la chanson de test

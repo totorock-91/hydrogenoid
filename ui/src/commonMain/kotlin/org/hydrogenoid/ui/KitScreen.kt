@@ -146,6 +146,7 @@ private fun InstrumentEditor(controller: AppController, state: AppState) {
         return
     }
     var renaming by remember { mutableStateOf(false) }
+    var editingLayer by remember { mutableStateOf<Triple<Int, Int, Int>?>(null) }
     FullScreenColumn {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Dropdown(index, state.song.instruments.indices.toList(), { "${it + 1}. ${state.song.instruments[it].name}" }, controller::selectInstrument, minWidth = 160.dp)
@@ -221,13 +222,16 @@ private fun InstrumentEditor(controller: AppController, state: AppState) {
                 SectionTitle("Couches d'échantillons (${inst.layerCount})")
                 for ((ci, component) in inst.components.withIndex()) {
                     if (inst.components.size > 1) Text("Composant ${ci + 1}", fontSize = 12.sp, color = H2Colors.textDim)
-                    for (layer in component.layers) {
+                    for ((li, layer) in component.layers.withIndex()) {
                         Row(
                             Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)).background(H2Colors.base).padding(6.dp),
                             verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             Text(layer.filename.substringAfterLast('/'), Modifier.weight(1f), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (layer.sampleEdit?.isModified == true) Text("édité", fontSize = 11.sp, color = H2Colors.highlight)
                             Text("${(layer.minVelocity * 127).roundToInt()}–${(layer.maxVelocity * 127).roundToInt()}", fontSize = 11.sp, color = H2Colors.textDim)
+                            ToggleButton("Éditer", false, { editingLayer = Triple(index, ci, li) }, height = 28.dp)
                         }
                         Box(Modifier.fillMaxWidth().padding(horizontal = 6.dp)) {
                             Box(
@@ -244,6 +248,9 @@ private fun InstrumentEditor(controller: AppController, state: AppState) {
                 }
             }
         }
+    }
+    editingLayer?.let { (ins, ci, li) ->
+        SampleEditorDialog(controller, state, ins, ci, li) { editingLayer = null }
     }
     if (renaming) {
         TextInputDialog("Nom de l'instrument", inst.name, onDismiss = { renaming = false }) {

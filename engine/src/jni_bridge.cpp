@@ -164,7 +164,7 @@ ReverbParams unpackReverb(bool enabled, const std::vector<jfloat>& fv, size_t o)
 
 #define JNI_FN(ret, name) extern "C" JNIEXPORT ret JNICALL Java_org_hydrogenoid_core_engine_NativeBridge_##name
 
-JNI_FN(jint, nVersion)(JNIEnv*, jclass) { return 9; }
+JNI_FN(jint, nVersion)(JNIEnv*, jclass) { return 10; }
 
 JNI_FN(jlong, nCreate)(JNIEnv*, jclass, jint sampleRate, jint bufferFrames) {
     auto* h = new Handle();
@@ -266,6 +266,51 @@ JNI_FN(jint, nKitAddLayer)(JNIEnv* env, jclass, jlong builder, jint instrument, 
     layer.pitch = pitch;
     comp.layers.push_back(std::move(layer));
     return static_cast<jint>(error);
+}
+
+// Waveform overview of a sample file for the sample editor, after the edits when given:
+// [frames, sampleRate, min0, max0, min1, max1, ...] of the mono mix, or null if unreadable.
+JNI_FN(jfloatArray, nSampleOverview)(JNIEnv* env, jclass, jstring path, jint buckets, jintArray loops,
+                                     jintArray volume, jintArray pan) {
+    SampleLoadError error = SampleLoadError::None;
+    std::shared_ptr<Sample> sample = loadSampleFile(toString(env, path), &error);
+    if (sample == nullptr || sample->frames <= 0) return nullptr;
+    const auto lv = ints(env, loops);
+    if (!lv.empty()) {
+        SampleEdits e;
+        e.mode = at(lv, 0, 0);
+        e.startFrame = at(lv, 1, 0);
+        e.loopFrame = at(lv, 2, 0);
+        e.endFrame = at(lv, 3, 0);
+        e.loops = at(lv, 4, 0);
+        const auto vv = ints(env, volume);
+        for (size_t k = 0; k + 1 < vv.size(); k += 2) e.volume.emplace_back(vv[k], vv[k + 1]);
+        const auto pv = ints(env, pan);
+        for (size_t k = 0; k + 1 < pv.size(); k += 2) e.pan.emplace_back(pv[k], pv[k + 1]);
+        std::string warning;
+        if (auto edited = applySampleEdits(*sample, e, &warning)) sample = std::move(edited);
+    }
+    const int n = std::max(1, std::min(4096, static_cast<int>(buckets)));
+    const std::vector<float> l = sample->channel(0);
+    const std::vector<float> r = sample->channel(1);
+    std::vector<jfloat> out(2 + 2 * static_cast<size_t>(n), 0.0f);
+    out[0] = static_cast<jfloat>(sample->frames);
+    out[1] = static_cast<jfloat>(sample->sampleRate);
+    for (int b = 0; b < n; ++b) {
+        const long long from = static_cast<long long>(b) * sample->frames / n;
+        const long long to = std::max(from + 1, static_cast<long long>(b + 1) * sample->frames / n);
+        float lo = 0.0f, hi = 0.0f;
+        for (long long i = from; i < to && i < sample->frames; ++i) {
+            const float v = 0.5f * (l[static_cast<size_t>(i)] + r[static_cast<size_t>(i)]);
+            lo = std::min(lo, v);
+            hi = std::max(hi, v);
+        }
+        out[2 + 2 * static_cast<size_t>(b)] = lo;
+        out[3 + 2 * static_cast<size_t>(b)] = hi;
+    }
+    jfloatArray result = env->NewFloatArray(static_cast<jsize>(out.size()));
+    env->SetFloatArrayRegion(result, 0, static_cast<jsize>(out.size()), out.data());
+    return result;
 }
 
 // Sample editor settings of the layer just added (Hydrogen <ismodified>): loops [mode, start,

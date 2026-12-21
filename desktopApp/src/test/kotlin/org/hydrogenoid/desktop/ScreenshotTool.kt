@@ -30,6 +30,7 @@ import org.hydrogenoid.core.io.FileStorage
 import org.hydrogenoid.core.log.Log
 import org.hydrogenoid.core.log.SessionLog
 import org.hydrogenoid.ui.App
+import org.hydrogenoid.ui.HydrogenoidTheme
 import org.hydrogenoid.ui.AppDialog
 import org.hydrogenoid.ui.Screen
 import org.jetbrains.skia.EncodedImageFormat
@@ -168,6 +169,38 @@ class ScreenshotTool {
                 val image = scene.render(500_000_000)
                 val png = image.encodeToData(EncodedImageFormat.PNG) ?: error("encodage PNG")
                 File(out, "${s.name}.png").writeBytes(png.bytes)
+            }
+        }
+        // Éditeur d'échantillons : caisse claire du kit de démo, bouclée, avec une enveloppe de volume.
+        runBlocking(main) {
+            val inst = controller.state.value.song.instruments.indexOfFirst { it.name.contains("Snare", ignoreCase = true) }.coerceAtLeast(0)
+            val layers = controller.state.value.song.instruments[inst].components[0].layers
+            controller.setLayerEdit(
+                inst, 0, layers.lastIndex,
+                org.hydrogenoid.core.model.SampleEdit(
+                    startFrame = 0, loopFrame = 9000, endFrame = 22000, loops = 2, mode = "pingpong",
+                    volumeEnvelope = listOf(0 to 0, 300 to 12, 841 to 91),
+                ),
+            )
+            controller.selectInstrument(inst)
+        }
+        Thread.sleep(800)
+        for ((name, w, h) in listOf(Triple("phone-portrait-sample-editor", 393, 873), Triple("desktop-sample-editor", 1280, 820))) {
+            val st = controller.state.value
+            val inst = st.selectedInstrument
+            val layer = st.song.instruments[inst].components[0].layers.lastIndex
+            ImageComposeScene((w * density).toInt(), (h * density).toInt(), Density(density)) {
+                HydrogenoidTheme { org.hydrogenoid.ui.SampleEditorDialog(controller, st, inst, 0, layer) {} }
+            }.use { scene ->
+                // Formes d'onde calculées en arrière-plan : plusieurs passes.
+                var t = 0L
+                repeat(6) {
+                    scene.render(t)
+                    Thread.sleep(250)
+                    t += 300_000_000
+                }
+                val png = scene.render(t).encodeToData(EncodedImageFormat.PNG) ?: error("encodage PNG")
+                File(out, "$name.png").writeBytes(png.bytes)
             }
         }
         runBlocking(main) { controller.dispose() }
