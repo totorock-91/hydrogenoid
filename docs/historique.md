@@ -585,3 +585,26 @@ au fork #21 vers `refonte-multiplateforme` :
   des captures d'écran sur téléphone et sur PC (titre coupé et boutons tronqués corrigés avant le
   commit).
 
+---
+
+## 2026-12-21 — Publication de la 0.5.0
+
+> oui publie la 0.5.0 et poste le commentaire sur la PR #3
+
+- PR #26 (découpe d'`AppController`), #27 (éditeur d'échantillon) et #28 (docs) fusionnées après
+  une CI verte ; puis PR #29 : version **0.5.0** (versionCode 10, au-dessus de la 0.4.1 de la PR #2
+  de blgms), section 0.5.0 du CHANGELOG, noms de fichiers du guide. Les dates du 22 décembre
+  écrites plus haut étaient fausses : corrigées en 21.
+- Tag `v0.5.0` poussé sur le fork : le nouveau workflow a tout construit et testé, puis préparé
+  la release en brouillon avec un APK non signé (pas de clé dans les secrets). L'APK a été
+  reconstruit ici depuis le même commit et signé avec ta clé locale ; son certificat est le même
+  que celui de la 0.4.0 (SHA-256 9472ed4c…), donc il s'installe par-dessus. Il a remplacé l'APK
+  non signé dans la release, empreintes recalculées, puis la release a été **publiée** :
+  https://github.com/totorock-91/hydrogenoid/releases/tag/v0.5.0
+- `Partage/` passe à la 0.5.0 : APK signé (et en .zip), archives Linux et Windows de la release,
+  guides, didacticiel, CHANGELOG, captures refaites (20, dont la bibliothèque en ligne et l'éditeur
+  d'échantillon), LISEZMOI, empreintes. Les binaires 0.4.0 restent dans la release v0.4.0.
+- Commentaire posté sur la PR blgms/hydrogenoid#3 : ce qu'apporte la 0.5.0, la numérotation, le lien
+  vers la release, ce qui reste à essayer sur le vrai matériel. La branche a 39 commits d'avance
+  sur `main` de blgms, aucun de retard.
+
