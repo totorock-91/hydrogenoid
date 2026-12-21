@@ -310,3 +310,7 @@ exports, téléchargements de kits, erreurs, décrochages audio, et plantages é
 - Kits en ligne : la liste et certains kits sont servis en HTTP non chiffré (le site d'Hydrogen
   n'a pas de certificat HTTPS valide) ; l'empreinte publiée vérifie que le fichier est intact.
 - Le swing n'est pas plafonné comme dans Hydrogen (qui le sature aux tempos lents).
+- Enveloppe ADSR : dans Hydrogen, une attaque ou un déclin réglés dépendent de la taille de son
+  tampon audio (une note qui commence au milieu d'un tampon a son attaque déjà entamée).
+  Hydrogenoid applique l'enveloppe exacte : sur ces instruments seulement, le début des notes
+  peut différer légèrement d'Hydrogen. Les kits fournis (attaque et déclin à zéro) sonnent pareil.
