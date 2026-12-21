@@ -107,7 +107,7 @@ fun main(args: Array<String>) {
     }
     val engine = NativeAudioEngine(48000, 256)
     val storage = FileStorage(DesktopPaths.dataDir)
-    runCatching { DesktopPaths.installDemos(File(storage.songsDir)) }
+    runCatching { DesktopPaths.installDemos(File(storage.songsDir)) }.onFailure { org.hydrogenoid.core.log.Log.w("app", "Démos non installées", it) }
     val kits = FileKitRepository(
         userKitsDir = File(DesktopPaths.dataDir, "drumkits"),
         readOnlyDirs = DesktopPaths.hydrogenKitDirs(),

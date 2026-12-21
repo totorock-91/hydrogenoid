@@ -16,21 +16,40 @@ import java.util.zip.ZipInputStream
  */
 object KitArchives {
 
+    /** Limites d'une archive de kit, contre les archives piégées (« bombes zip »). */
+    const val MAX_TOTAL_BYTES = 4_000_000_000L
+    const val MAX_FILES = 20_000
+
+    /** Compte ce qui est extrait et refuse l'archive au-delà des limites. */
+    internal class Budget(private val maxBytes: Long = MAX_TOTAL_BYTES, private val maxFiles: Int = MAX_FILES) {
+        var bytes = 0L
+        var files = 0
+        fun file() {
+            if (++files > maxFiles) throw IllegalArgumentException("Archive refusée : plus de $maxFiles fichiers")
+        }
+        fun add(n: Long) {
+            bytes += n
+            if (bytes > maxBytes) throw IllegalArgumentException("Archive refusée : trop volumineuse une fois décompressée (plus de $maxBytes octets)")
+        }
+    }
+
     /** Extrait l'archive dans [targetDir] ; retourne le nombre de fichiers extraits. */
-    fun extract(input: InputStream, targetDir: File): Int {
+    fun extract(input: InputStream, targetDir: File): Int = extract(input, targetDir, Budget())
+
+    internal fun extract(input: InputStream, targetDir: File, budget: Budget): Int {
         val buffered = if (input is BufferedInputStream) input else BufferedInputStream(input, 65536)
         buffered.mark(512)
         val probe = ByteArray(512)
         val count = readUpTo(buffered, probe, probe.size)
         buffered.reset()
         return when {
-            count >= 4 && probe[0] == 0x50.toByte() && probe[1] == 0x4B.toByte() -> extractZip(buffered, targetDir)
+            count >= 4 && probe[0] == 0x50.toByte() && probe[1] == 0x4B.toByte() -> extractZip(buffered, targetDir, budget)
             count >= 2 && probe[0] == 0x1F.toByte() && probe[1] == 0x8B.toByte() -> {
-                val n = extractTar(GZIPInputStream(buffered, 65536), targetDir)
+                val n = extractTar(GZIPInputStream(buffered, 65536), targetDir, budget)
                 if (n == 0) throw IllegalArgumentException("Archive gzip sans fichier (tar .h2drumkit attendu)")
                 n
             }
-            count >= 262 && String(probe, 257, 5, Charsets.US_ASCII) == "ustar" -> extractTar(buffered, targetDir)
+            count >= 262 && String(probe, 257, 5, Charsets.US_ASCII) == "ustar" -> extractTar(buffered, targetDir, budget)
             else -> throw IllegalArgumentException("Format non reconnu (archive .h2drumkit, .zip ou .tar attendue)")
         }
     }
@@ -68,7 +87,7 @@ object KitArchives {
         return total
     }
 
-    private fun extractZip(input: InputStream, targetDir: File): Int {
+    private fun extractZip(input: InputStream, targetDir: File, budget: Budget): Int {
         var extracted = 0
         ZipInputStream(input).use { zip ->
             targetDir.mkdirs()
@@ -81,7 +100,8 @@ object KitArchives {
                         out.mkdirs()
                     } else {
                         out.parentFile?.mkdirs()
-                        out.outputStream().use { zip.copyTo(it) }
+                        budget.file()
+                        out.outputStream().use { copyCounting(zip, it, budget) }
                         extracted++
                     }
                 }
@@ -94,7 +114,7 @@ object KitArchives {
 
     private const val BLOCK = 512
 
-    private fun extractTar(input: InputStream, targetDir: File): Int {
+    private fun extractTar(input: InputStream, targetDir: File, budget: Budget): Int {
         targetDir.mkdirs()
         var extracted = 0
         var longName: String? = null
@@ -132,6 +152,9 @@ object KitArchives {
                     skip(input, size + padding(size))
                 }
                 type == '0' || type == '\u0000' || type == '7' -> {
+                    if (size < 0) throw IllegalArgumentException("En-tête tar invalide")
+                    budget.file()
+                    budget.add(size)
                     val out = File(targetDir, segments.joinToString(File.separator))
                     out.parentFile?.mkdirs()
                     out.outputStream().use { copyExactly(input, it, size) }
@@ -153,6 +176,16 @@ object KitArchives {
             val r = input.read(buf, 0, minOf(buf.size.toLong(), remaining).toInt())
             if (r < 0) throw EOFException("Archive tar tronquée")
             remaining -= r
+        }
+    }
+
+    private fun copyCounting(input: InputStream, output: OutputStream, budget: Budget) {
+        val buf = ByteArray(65536)
+        while (true) {
+            val r = input.read(buf)
+            if (r < 0) break
+            budget.add(r.toLong())
+            output.write(buf, 0, r)
         }
     }
 

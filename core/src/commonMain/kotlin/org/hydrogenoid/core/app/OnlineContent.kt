@@ -1,5 +1,6 @@
 package org.hydrogenoid.core.app
 
+import org.hydrogenoid.core.bestEffort
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -126,7 +127,7 @@ class OnlineContent internal constructor(
             state.update { it.copy(busy = "Installation de « ${kit.name} »…", progress = 0.96f, busyKind = BusyKind.LOADING) }
             val installed = withContext(io) {
                 val r = runCatching { kits.install(source) }
-                runCatching { service.cleanup(source) }
+                bestEffort { service.cleanup(source) }
                 r
             }
             state.update { it.copy(busy = null, progress = null, busyKind = null) }

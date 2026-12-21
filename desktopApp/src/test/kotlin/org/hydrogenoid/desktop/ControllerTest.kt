@@ -234,7 +234,7 @@ class ControllerTest {
         // Nom court pour l'import du TASCAM DP-008EX (8 caractères).
         assertEquals("GMKITDEM.wav", File(wav).name)
         val expectedFrames = (controller.state.value.song.lengthInTicks * 44100.0 * 60 / (115.0 * 48)).toLong()
-        assertTrue(kotlin.math.abs((File(wav!!).length() - 44) / 4 - expectedFrames) <= 1)
+        assertTrue(kotlin.math.abs((File(wav).length() - 44) / 4 - expectedFrames) <= 1)
 
         // Export MIDI puis réimport : même nombre de mesures.
         onMain { controller.exportMidi() }
@@ -584,6 +584,38 @@ class Dr101AndOnlineKitsTest {
         } finally {
             server.stop(0)
         }
+    }
+
+    @Test
+    fun songsWithTheSameNameNeverOverwriteEachOther() {
+        val controller = newController()
+        val songs = File(data, "songs")
+        // Deux nouvelles chansons du même nom, enregistrées l'une après l'autre.
+        onMain { controller.setSongInfo("Ma prise", "", "", "") }
+        onMain { controller.saveSong() }
+        settle(600)
+        val first = File(songs, "Ma prise.h2song")
+        assertTrue(first.isFile)
+        val firstContent = first.readText()
+        onMain { controller.newSong() }
+        settle(800)
+        onMain { controller.setSongInfo("Ma prise", "Autre", "", "") }
+        onMain { controller.saveSong() }
+        settle(600)
+        assertTrue(File(songs, "Ma prise (2).h2song").isFile, songs.list().orEmpty().toList().toString())
+        assertEquals(firstContent, first.readText(), "la première chanson est intacte")
+        // Ouverture d'un fichier homonyme (chanson partagée, autre téléphone…) : copie à part.
+        val other = File(Files.createTempDirectory("h2other").toFile(), "Ma prise.h2song")
+        other.writeText(File(repo, "core/src/jvmTest/resources/hydrogen-tests/songs/GM_kit_demo1.h2song").readText())
+        onMain { controller.openSong(LocalFileSource(other)) }
+        settle(1500)
+        assertEquals(firstContent, first.readText(), "toujours intacte après l'ouverture")
+        assertEquals(File(songs, "Ma prise (3).h2song").absolutePath, controller.state.value.songPath)
+        // La même chanson rouverte : le fichier identique est réutilisé, pas de « (4) ».
+        onMain { controller.openSong(LocalFileSource(other)) }
+        settle(1500)
+        assertTrue(!File(songs, "Ma prise (4).h2song").exists())
+        other.parentFile.deleteRecursively()
     }
 
     @Test

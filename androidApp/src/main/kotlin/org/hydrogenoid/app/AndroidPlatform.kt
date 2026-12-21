@@ -1,5 +1,6 @@
 package org.hydrogenoid.app
 
+import org.hydrogenoid.core.bestEffort
 import android.content.Context
 import android.hardware.usb.UsbDevice
 import android.media.midi.MidiDevice
@@ -76,7 +77,7 @@ class AndroidPlatform(private val context: Context) : PlatformServices {
     }
 
     private fun displayName(uri: Uri): String {
-        runCatching {
+        bestEffort {
             context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
                 if (c.moveToFirst()) return c.getString(0)
             }
@@ -222,9 +223,9 @@ class AndroidPlatform(private val context: Context) : PlatformServices {
 
     override fun closeMidiInputs() {
         synchronized(openDevices) {
-            openPorts.forEach { runCatching { it.close() } }
+            openPorts.forEach { bestEffort { it.close() } }
             openPorts.clear()
-            openDevices.forEach { runCatching { it.close() } }
+            openDevices.forEach { bestEffort { it.close() } }
             openDevices.clear()
         }
     }
@@ -259,7 +260,7 @@ class AndroidPlatform(private val context: Context) : PlatformServices {
             runCatching { PlaybackService.start(context) }
                 .onFailure { Log.w("app", "Service de lecture non démarré (appli en arrière-plan ?)", it) }
         } else {
-            runCatching { PlaybackService.stop(context) }
+            bestEffort { PlaybackService.stop(context) }
         }
     }
 

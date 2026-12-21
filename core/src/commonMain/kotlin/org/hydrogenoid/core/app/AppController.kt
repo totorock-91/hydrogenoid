@@ -1386,14 +1386,17 @@ class AppController(
             parsed.onSuccess { s ->
                 Log.i("fichier", "Chanson importée : « ${source.displayName} »")
                 val local = withContext(io) {
-                    // Copie locale dans les chansons de l'application.
-                    val path = storage.join(storage.songsDir, safeFileName(source.displayName.ifBlank { s.name }).let {
-                        if (it.endsWith(".h2song")) it else "$it.h2song"
-                    })
-                    runCatching { storage.writeText(path, H2SongFormat.write(s)) }
-                    path
+                    // Copie locale dans les chansons de l'application, sans jamais écraser une
+                    // autre chanson du même nom (chanson en ligne « Bossa » et la sienne…).
+                    val xml = H2SongFormat.write(s)
+                    val path = freeSongPath(safeFileName(source.displayName.ifBlank { s.name }).removeSuffix(".h2song"), xml)
+                    runCatching { if (!storage.exists(path)) storage.writeText(path, xml) }
+                        .map { path }
+                        .onFailure { Log.w("fichier", "Copie locale de « ${s.name} » impossible : $path", it) }
+                        .getOrNull()
                 }
-                setSong(s, local, modified = false)
+                // Copie impossible : la chanson reste ouverte, à enregistrer.
+                setSong(s, local, modified = local == null)
                 message("Chanson « ${s.name} » ouverte (${s.patterns.size} patterns).")
             }.onFailure { message("Chanson illisible : ${it.message}") }
         }
@@ -1423,12 +1426,26 @@ class AppController(
     }
 
     /**
-     * Enregistre dans le fichier courant (ou dans les chansons de l'application) ;
-     * [onSaved] est appelé ensuite, seulement si l'enregistrement a réussi.
+     * Chemin libre dans les chansons de l'appli : « Nom.h2song », sinon « Nom (2).h2song »…
+     * Un fichier existant au contenu identique à [sameContent] est réutilisé tel quel.
+     */
+    private fun freeSongPath(base: String, sameContent: String? = null): String {
+        var k = 1
+        while (true) {
+            val path = storage.join(storage.songsDir, if (k == 1) "$base.h2song" else "$base ($k).h2song")
+            if (!storage.exists(path)) return path
+            if (sameContent != null && runCatching { storage.readText(path) }.getOrNull() == sameContent) return path
+            k++
+        }
+    }
+
+    /**
+     * Enregistre dans le fichier courant (ou, la première fois, sous un nom libre dans les
+     * chansons de l'application) ; [onSaved] est appelé ensuite, seulement si l'enregistrement a réussi.
      */
     fun saveSong(onSaved: (() -> Unit)? = null) {
         val st = _state.value
-        val path = st.songPath ?: storage.join(storage.songsDir, safeFileName(st.song.name) + ".h2song")
+        val path = st.songPath ?: freeSongPath(safeFileName(st.song.name))
         val generation = songGeneration
         scope.launch {
             val ok = withContext(io) { runCatching { storage.writeText(path, songXml(st.song)) } }
@@ -1657,14 +1674,19 @@ class AppController(
         val previous = runCatching { storage.loadSettings() }.getOrDefault(emptyMap())
         val values = SettingsCodec.encode(_state.value, rememberedMidiName, previous) + extra
         // Écritures dans l'ordre des changements : la dernière valeur gagne toujours.
-        scope.launch(settingsIo) { runCatching { storage.saveSettings(values) } }
+        scope.launch(settingsIo) {
+            runCatching { storage.saveSettings(values) }.onFailure { Log.w("app", "Réglages non enregistrés", it) }
+        }
     }
 
     private fun scheduleAutosave() {
         autosaveJob?.cancel()
         autosaveJob = scope.launch {
             delay(2500)
-            autosaveNow()
+            // Écriture hors du fil de l'interface (pas d'à-coup pendant qu'on édite).
+            val st = _state.value
+            withContext(io) { writeAutosave(st) }
+            saveSettings(extra = mapOf("session.modified" to st.modified.toString()))
         }
     }
 
@@ -1674,11 +1696,28 @@ class AppController(
         scope.launch(io) { autosaveNow() }
     }
 
+    @kotlin.concurrent.Volatile
+    private var autosaveWarned = false
+
+    /** Sauvegarde immédiate, sur le fil appelant (fermeture de l'appli : elle doit aboutir). */
     private fun autosaveNow() {
         val st = _state.value
+        writeAutosave(st)
+        saveSettings(extra = mapOf("session.modified" to st.modified.toString()))
+    }
+
+    private fun writeAutosave(st: AppState) {
         val xml = runCatching { songXml(st.song) }.getOrNull() ?: return
         runCatching { storage.writeText(autosavePath, xml) }
-        saveSettings(extra = mapOf("session.modified" to st.modified.toString()))
+            .onSuccess { autosaveWarned = false }
+            .onFailure {
+                Log.e("fichier", "Sauvegarde automatique impossible : $autosavePath", it)
+                // Signalé une fois (pas à chaque modification) : penser à enregistrer.
+                if (!autosaveWarned) {
+                    autosaveWarned = true
+                    scope.launch { message("Sauvegarde automatique impossible (${it.message}) : enregistrez la chanson.") }
+                }
+            }
     }
 
     /** Session précédente : sauvegarde automatique si elle avait des changements, sinon le fichier. */
@@ -1700,7 +1739,6 @@ class AppController(
         const val DEFAULT_KIT = "GMRockKit"
         private const val MAX_UNDO = 200
 
-        fun safeFileName(name: String): String =
-            name.trim().replace(Regex("[\\\\/:*?\"<>|\\u0000-\\u001F]"), "_").ifEmpty { "sans_titre" }
+        fun safeFileName(name: String): String = SafeNames.fileName(name, "sans_titre")
     }
 }

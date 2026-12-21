@@ -7,6 +7,39 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), num
 
 ## [Non publié]
 
+## [0.5.1] - 2026-12-21
+
+Correctifs issus d'une revue complète du projet : sécurité des kits téléchargés, chansons qui ne
+s'écrasent plus, sauvegardes qui signalent leurs échecs, outils à jour.
+
+### Corrigé
+
+- **Sécurité des kits téléchargés** : un kit dont le nom (dans son `drumkit.xml`) valait « .. »
+  ou « . » pouvait, à l'installation, faire supprimer les données de l'appli (chansons,
+  réglages, kits). Les noms tirés de données extérieures sont maintenant nettoyés (points en tête,
+  noms réservés de Windows, longueur bornée) et l'installation ne supprime jamais rien hors du
+  dossier des kits.
+- **Archives piégées** : extraction limitée à 4 Go et 20 000 fichiers ; le téléchargement d'un kit
+  s'arrête dès qu'il dépasse la taille publiée.
+- **Chansons écrasées** : ouvrir une chanson (fichier ou chanson en ligne), ou enregistrer pour la
+  première fois une chanson, écrasait une chanson du même nom déjà présente. Elle prend maintenant
+  un nom libre (« Nom (2) ») ; un fichier identique est simplement réutilisé.
+- **Erreurs d'écriture silencieuses** : un échec de la sauvegarde automatique est signalé à
+  l'écran (une fois) et au journal ; les échecs d'enregistrement des réglages et de copie d'une
+  chanson sont journalisés, et une copie impossible laisse la chanson marquée à enregistrer.
+- Android : touches média gérées par l'API publique (`onKeyDown`) au lieu d'une méthode réservée
+  d'androidx ; icône monochrome pour les icônes thématiques d'Android 13 et plus.
+
+### Modifié
+
+- Sauvegarde automatique écrite hors du fil de l'interface (pas d'à-coup pendant l'édition).
+- Outils : AGP 9.5.3, Gradle 9.9.4 (archive vérifiée par son empreinte SHA-256), androidx.core
+  1.20.0 ; curseurs sur la nouvelle API de Material 3 ; plus aucun avertissement de compilation ;
+  lint Android dans la CI ; erreurs volontairement ignorées rendues explicites (`bestEffort`, qui
+  ne masque plus l'annulation d'une coroutine).
+- Tests : noms dangereux, kit piégé nommé « .. », archives trop grosses, chansons homonymes,
+  glissé d'un curseur.
+
 ## [0.5.0] - 2026-12-21
 
 Des prises plus sûres vers l'enregistreur (décompte calé, lecture écran éteint, métronome qui

@@ -22,6 +22,8 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
+import androidx.compose.runtime.SideEffect
+import androidx.compose.material3.SliderState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -255,10 +257,16 @@ fun LabeledSlider(
             Text(label, fontSize = 13.sp, color = H2Colors.textDim)
             Text(valueText(value), fontSize = 13.sp, color = H2Colors.text)
         }
+        val clamped = value.coerceIn(range.start, range.endInclusive)
+        val state = remember(range) { SliderState(clamped, 0, range) }   // valeur, pas (continu), plage
+        // Valeur changée ailleurs (annulation, autre instrument…) : recopiée dans le curseur.
+        SideEffect { if (state.value != clamped) state.value = clamped }
         Slider(
-            value = value.coerceIn(range.start, range.endInclusive),
-            onValueChange = onValueChange,
-            valueRange = range,
+            state = state,
+            onValueChange = { v ->
+                state.value = v
+                onValueChange(v)
+            },
             enabled = enabled,
             modifier = Modifier.height(32.dp),
             colors = SliderDefaults.colors(

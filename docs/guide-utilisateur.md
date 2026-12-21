@@ -11,7 +11,7 @@ PC (Linux, Windows), avec une interface pensée pour le tactile.
 
 ### Android (Android 7 ou plus récent ; pensé pour un Redmi Note 10 5G sous Android 13)
 
-1. Copiez `Hydrogenoid-0.5.0-android.apk` sur le téléphone (câble USB, mail, cloud…).
+1. Copiez `Hydrogenoid-0.5.1-android.apk` sur le téléphone (câble USB, mail, cloud…).
 2. Ouvrez-le depuis le gestionnaire de fichiers. Android demande d'autoriser l'installation
    d'applications de cette source : acceptez (Paramètres › Applications › Accès spéciaux ›
    Installer des applications inconnues, sur MIUI).
@@ -24,7 +24,7 @@ ligne** (§ 8), quand vous les demandez.
 ### Linux (dont Bazzite)
 
 ```sh
-tar -xzf Hydrogenoid-0.5.0-linux-x64.tar.gz
+tar -xzf Hydrogenoid-0.5.1-linux-x64.tar.gz
 ./Hydrogenoid/installer.sh          # facultatif : copie dans ~/.local/opt + entrée de menu
 ./Hydrogenoid/bin/Hydrogenoid       # ou lancer depuis le menu des applications
 ```
@@ -35,7 +35,7 @@ l'onglet **Kit** avec la mention « Hydrogen ».
 
 ### Windows
 
-Décompressez `Hydrogenoid-0.5.0-windows-x64.zip`, puis double-cliquez sur
+Décompressez `Hydrogenoid-0.5.1-windows-x64.zip`, puis double-cliquez sur
 `Hydrogenoid\Hydrogenoid.bat`. Données : `%APPDATA%\Hydrogenoid`.
 
 ---
@@ -190,8 +190,9 @@ Onglet **Kit** :
   l'application) ; toutes utilisent GMRockKit, fourni avec l'appli. Chaque fichier est contrôlé
   avec l'empreinte publiée avant d'être utilisé.
 
-Avant de remplacer une chanson modifiée (nouvelle chanson, ouverture), l'appli propose de
-l'**enregistrer** ; rien n'est remplacé si l'enregistrement échoue. La sauvegarde automatique
+Une chanson ouverte ou enregistrée pour la première fois ne remplace jamais une autre chanson
+du même nom : elle prend un numéro (« Nom (2) »). Avant de remplacer une chanson modifiée
+(nouvelle chanson, ouverture), l'appli propose de l'**enregistrer** ; rien n'est remplacé si l'enregistrement échoue. La sauvegarde automatique
 protège aussi votre travail : à la réouverture, la session reprend là où elle en était.
 
 ---
@@ -295,7 +296,7 @@ exports, téléchargements de kits, erreurs, décrochages audio, et plantages é
 
 ---
 
-## 12. Limites connues de la version 0.5.0
+## 12. Limites connues de la version 0.5.1
 
 - Éditeur d'échantillon : l'étirement Rubber Band d'Hydrogen n'est ni proposé ni joué (signalé
   dans le journal).

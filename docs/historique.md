@@ -620,3 +620,34 @@ au fork #21 vers `refonte-multiplateforme` :
   reproduite** ; la différence est signalée dans les limites connues du guide. Ticket fermé par la
   PR #31.
 
+---
+
+## 2026-12-21 — Revue complète et version 0.5.1
+
+> fais une review totale du projet pour voir ce qui peut encore être amélioré, mets tout à jour et
+> release la dernière version avec les derniers correctifs
+
+Revue : avertissements de compilation (Kotlin, C++ en mode strict), lint Android, dépendances,
+sécurité des fichiers venus d'Internet, documentation. Ce qui en est sorti :
+
+- **Faille corrigée** : le nom d'un kit, lu dans son `drumkit.xml`, n'était nettoyé que de ses
+  `/` et `\`. Un kit nommé « .. » aurait fait pointer l'installation sur le dossier parent des
+  kits, puis l'aurait supprimé : chansons, réglages et journaux de l'appli. Noms maintenant
+  nettoyés (`SafeNames`) et suppression refusée hors du dossier des kits ; test avec un kit piégé.
+- **Archives piégées** : limites de 4 Go et 20 000 fichiers à l'extraction, téléchargement arrêté
+  au-delà de la taille publiée.
+- **Perte de données évitée** : ouvrir une chanson ou enregistrer une nouvelle chanson écrasait une
+  chanson du même nom (une chanson en ligne « Bossa » aurait remplacé la tienne). Nom libre
+  désormais (« Nom (2) »).
+- **Échecs silencieux** : 22 avertissements « résultat de runCatching ignoré ». Trois cachaient de
+  vrais problèmes (sauvegarde automatique, réglages, copie d'une chanson) : signalés et journalisés.
+  Les autres sont volontaires, rendus explicites par `bestEffort`.
+- Lint Android : touches média passées par l'API publique, icône monochrome, ressource inutilisée
+  retirée ; lint ajouté à la CI. Le targetSdk reste à 36 tant que le vrai téléphone n'a pas servi.
+- C++ en mode strict : aucun défaut (seulement des promotions float → double voulues).
+- À jour : AGP 9.5.3, Gradle 9.9.4 (empreinte SHA-256 vérifiée, recoupée sur gradle.org),
+  androidx.core 1.20.0, curseurs sur la nouvelle API de Material 3. Kotlin, Compose, coroutines,
+  Oboe et miniaudio sont déjà à leur dernière version stable.
+- Sauvegarde automatique écrite hors du fil de l'interface.
+- Version **0.5.1** (versionCode 11).
+

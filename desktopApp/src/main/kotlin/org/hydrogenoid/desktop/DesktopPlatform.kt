@@ -1,5 +1,6 @@
 package org.hydrogenoid.desktop
 
+import org.hydrogenoid.core.bestEffort
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -166,7 +167,7 @@ class DesktopPlatform : PlatformServices {
     }
 
     override fun closeMidiInputs() {
-        openDevices.forEach { runCatching { it.close() } }
+        openDevices.forEach { bestEffort { it.close() } }
         openDevices.clear()
     }
 }
