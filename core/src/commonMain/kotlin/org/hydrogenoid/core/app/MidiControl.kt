@@ -281,3 +281,19 @@ object RecorderNames {
         return sb.toString().ifEmpty { fallback }
     }
 }
+
+/** Placement d'une frappe enregistrée en direct dans le pattern. */
+object LiveRecording {
+    /**
+     * Tick de la note pour une frappe à [rawTick] (position de lecture dans la colonne) :
+     * au plus proche multiple de [gridTicks] (1 = au tick près, sans quantification), ramené
+     * dans le pattern : une frappe juste avant la fin du cycle tombe sur le premier temps.
+     */
+    fun position(rawTick: Double, patternLength: Int, gridTicks: Int): Int {
+        val length = patternLength.coerceAtLeast(1)
+        val step = gridTicks.coerceAtLeast(1)
+        val snapped = kotlin.math.round(rawTick / step).toLong() * step
+        return (((snapped % length) + length) % length).toInt()
+    }
+}
+

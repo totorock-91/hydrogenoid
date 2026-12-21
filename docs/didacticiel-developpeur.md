@@ -70,3 +70,18 @@ Les prochaines étapes sont dans `docs/feuille-de-route.md`, avec un ticket pour
 
 Une branche par sujet, des commits courts, `./gradlew :core:jvmTest :desktopApp:test` au vert, une
 ligne dans `CHANGELOG.md`. Interface et textes en français. Licence GPLv2+ (comme Hydrogen).
+
+## 7. Publier une version
+
+```sh
+tools/release/set-version.sh 0.5.0 10   # versionCode 10 : au-dessus de la 0.4.1 (code 9) de la PR #2
+# CHANGELOG.md : « ## [Non publié] » devient « ## [0.5.0] - AAAA-MM-JJ », puis commit
+git tag v0.5.0 && git push <dépôt> v0.5.0
+```
+
+Le tag lance `.github/workflows/release.yml` : tests, APK, archives Linux et Windows, guide HTML,
+didacticiel PDF, empreintes SHA-256, puis une release **en brouillon** à relire avant de la
+publier. L'APK n'est signé que si les secrets `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`,
+`ANDROID_KEY_ALIAS` et `ANDROID_KEY_PASSWORD` existent ; sinon il est joint non signé, à signer avec
+la clé habituelle (une autre clé empêcherait les mises à jour). Une release déjà publiée n'est
+jamais modifiée. Essai sans rien publier : Actions › Release › Run workflow, case « essai ».

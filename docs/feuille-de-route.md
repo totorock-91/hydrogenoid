@@ -45,7 +45,7 @@ attente de version.
 | Ticket | Sujet | Effort | État |
 |---|---|---|---|
 | [#16](https://github.com/totorock-91/hydrogenoid/issues/16) | Mettre à jour les actions GitHub obsolètes | petit | fait (PR #21 du fork) |
-| [#17](https://github.com/totorock-91/hydrogenoid/issues/17) | Releases construites et signées automatiquement à chaque tag | moyen | à faire |
+| [#17](https://github.com/totorock-91/hydrogenoid/issues/17) | Releases construites et signées automatiquement à chaque tag | moyen | en cours (PR #23 du fork) |
 | [#18](https://github.com/totorock-91/hydrogenoid/issues/18) | Sanitizers (ASan, TSan) et fuzzing des lecteurs de fichiers | moyen | fait (PR #21 du fork) |
 | [#22](https://github.com/totorock-91/hydrogenoid/issues/22) | Conformité au test fonctionnel `test_adsr` d'Hydrogen (attaque, relâchement, couches) | moyen | à faire |
 
@@ -53,5 +53,5 @@ attente de version.
 
 | Ticket | Sujet | Effort | État |
 |---|---|---|---|
-| [#19](https://github.com/totorock-91/hydrogenoid/issues/19) | Reprendre les idées de la PR blgms/hydrogenoid#2 dans la nouvelle architecture | moyen | à faire |
+| [#19](https://github.com/totorock-91/hydrogenoid/issues/19) | Reprendre les idées de la PR blgms/hydrogenoid#2 dans la nouvelle architecture | moyen | fait (PR #24 du fork) |
 | [#20](https://github.com/totorock-91/hydrogenoid/issues/20) | Numéros de version alignés (prochaine version de la refonte : 0.5.0) | petit | à faire |

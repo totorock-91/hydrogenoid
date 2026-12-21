@@ -1,0 +1,209 @@
+name: Release
+
+# Un tag « vX.Y.Z » (ou un lancement manuel sur un tag) construit tout et prépare une release
+# en BROUILLON : rien n'est publié avant relecture sur GitHub (bouton « Publish release »).
+#
+# Signature de l'APK : seulement si ces secrets existent dans le dépôt (Settings › Secrets) :
+#   ANDROID_KEYSTORE_BASE64   la clé .jks encodée en base64 (base64 -w0 cle.jks)
+#   ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD
+# Sans eux, l'APK est joint non signé (« -non-signe.apk ») : le signer à la main avec la clé
+# habituelle (apksigner) avant de publier, sinon les mises à jour seront refusées.
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Tag existant à construire (ex. v0.5.0) ; en essai, une branche convient
+        required: true
+      essai:
+        description: Essai (tout construire et vérifier, ne rien publier ; fichiers en artefacts)
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+env:
+  TAG: ${{ github.event.inputs.tag || github.ref_name }}
+  ESSAI: ${{ github.event.inputs.essai || 'false' }}
+
+jobs:
+  check:
+    name: Version, CHANGELOG et tests
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TAG }}
+
+      - name: Le tag correspond à la version de l'appli
+        id: v
+        run: |
+          app=$(sed -n 's/^ *versionName = "\([^"]*\)"/\1/p' androidApp/build.gradle.kts)
+          if [ "$ESSAI" = "true" ]; then
+            version="$app"
+            echo "Essai sur $TAG : version de l'appli $app, rien ne sera publié."
+          else
+            version="${TAG#v}"
+            if [ "$version" != "$app" ]; then
+              echo "::error::Tag $TAG mais version de l'appli $app (tools/release/set-version.sh $version)"
+              exit 1
+            fi
+            python3 tools/release/notes.py CHANGELOG.md "$version" > /dev/null
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Tests du cœur (formats, version)
+        run: ./gradlew --console=plain :core:jvmTest
+
+  android:
+    name: APK
+    needs: check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TAG }}
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Install Android SDK (plateforme 37.2, build-tools 36.1, NDK r29, CMake 3.31.6)
+        run: |
+          export ANDROID_HOME="$RUNNER_TEMP/android-sdk"
+          echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$ANDROID_HOME" >> "$GITHUB_ENV"
+          mkdir -p "$ANDROID_HOME/cmdline-tools"
+          curl -sSL -o /tmp/cmdtools.zip https://dl.google.com/android/repository/commandlinetools-linux-17093898_latest.zip
+          unzip -q /tmp/cmdtools.zip -d "$ANDROID_HOME/cmdline-tools"
+          mv "$ANDROID_HOME/cmdline-tools/cmdline-tools" "$ANDROID_HOME/cmdline-tools/latest"
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_HOME" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/android" --no-metrics --sdk="$ANDROID_HOME" sdk install \
+            platform-tools platforms/android-37.2 build-tools/36.1.0 ndk/29.0.14206865 cmake/3.31.6
+
+      - name: APK release (signé si les secrets existent)
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          VERSION: ${{ needs.check.outputs.version }}
+        run: |
+          mkdir -p build/release
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            {
+              echo "storeFile=$RUNNER_TEMP/release.jks"
+              echo "storePassword=$KEYSTORE_PASSWORD"
+              echo "keyAlias=$KEY_ALIAS"
+              echo "keyPassword=$KEY_PASSWORD"
+            } > keystore.properties
+            ./gradlew --console=plain :androidApp:assembleRelease
+            "$ANDROID_HOME/build-tools/36.1.0/apksigner" verify --print-certs androidApp/build/outputs/apk/release/androidApp-release.apk | head -3
+            cp androidApp/build/outputs/apk/release/androidApp-release.apk "build/release/Hydrogenoid-$VERSION-android.apk"
+            rm -f keystore.properties "$RUNNER_TEMP/release.jks"
+          else
+            echo "::warning::Pas de clé de signature dans les secrets : APK joint non signé, à signer avant de publier."
+            ./gradlew --console=plain :androidApp:assembleRelease
+            cp androidApp/build/outputs/apk/release/androidApp-release-unsigned.apk "build/release/Hydrogenoid-$VERSION-android-non-signe.apk"
+          fi
+          ls -l build/release
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-android
+          path: build/release/*
+
+  desktop:
+    name: PC (Linux, Windows) et tests
+    needs: check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TAG }}
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Compilateurs (gcc, MinGW-w64, Ninja)
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq cmake ninja-build g++-mingw-w64-x86-64-posix
+
+      - name: Tests du moteur
+        run: |
+          cmake -S engine -B build/engine-tests -G Ninja -DH2_BUILD_TESTS=ON
+          cmake --build build/engine-tests
+          mkdir -p build/engine-tests/out
+          build/engine-tests/h2engine_tests build/engine-tests/out resources/drumkits/TR808EmulationKit/808_Clap.flac
+          build/engine-tests/h2engine_robustness resources/drumkits/TR808EmulationKit/808_Clap.flac 300 2
+
+      - name: Tests et archives portables
+        run: ./gradlew --console=plain :desktopApp:test :desktopApp:packageLinuxPortable :desktopApp:packageWindowsPortable
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-pc
+          path: build/dist/*
+
+  publish:
+    name: Release en brouillon
+    needs: [check, android, desktop]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TAG }}
+
+      - uses: actions/download-artifact@v8
+        with:
+          path: build/assets
+          merge-multiple: true
+
+      - name: Guide en HTML, didacticiel en PDF, empreintes
+        env:
+          VERSION: ${{ needs.check.outputs.version }}
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv" && "$RUNNER_TEMP/venv/bin/pip" install --quiet markdown
+          "$RUNNER_TEMP/venv/bin/python" tools/docs/md2html.py docs/guide-utilisateur.md build/assets/Guide-utilisateur.html "Hydrogenoid $VERSION — guide d'utilisation"
+          cp docs/didacticiel-developpeur.pdf build/assets/Didacticiel-developpeur.pdf
+          cp CHANGELOG.md build/assets/CHANGELOG.md
+          (cd build/assets && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt)
+
+      - name: "Essai : fichiers de la release en artefact (rien n'est publié)"
+        if: env.ESSAI == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: essai-release
+          path: build/assets/*
+
+      - name: Brouillon de release
+        if: env.ESSAI != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.check.outputs.version }}
+        run: |
+          python3 tools/release/notes.py CHANGELOG.md "$VERSION" > build/notes.md
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            # Une release publiée n'est jamais modifiée ; un brouillon reçoit les nouveaux fichiers.
+            if [ "$(gh release view "$TAG" --json isDraft --jq .isDraft)" != "true" ]; then
+              echo "::error::La release $TAG est déjà publiée : rien n'est modifié."
+              exit 1
+            fi
+            gh release upload "$TAG" build/assets/* --clobber
+          else
+            gh release create "$TAG" build/assets/* --draft --verify-tag \
+              --title "Hydrogenoid $VERSION" --notes-file build/notes.md
+          fi
