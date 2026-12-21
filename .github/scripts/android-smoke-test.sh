@@ -26,18 +26,42 @@ if [ -z "$(adb shell pidof "$PKG" | tr -d '\r')" ]; then
 fi
 
 echo "== Lecture par touche média : service de premier plan (lecture écran éteint)"
-adb shell input keyevent KEYCODE_MEDIA_PLAY_PAUSE
-sleep 5
+# La touche va à la fenêtre qui a le focus. Sur l'émulateur, une boîte « … isn't responding »
+# du lanceur Google peut le prendre : on la referme et on ramène Hydrogenoid au premier plan.
+focus_app() {
+  for _ in 1 2 3 4 5 6 7 8 9 10; do
+    focus=$(adb shell dumpsys window | grep -m1 'mCurrentFocus' | tr -d '\r')
+    case "$focus" in
+      *"$PKG"*) return 0 ;;
+      *"Not Responding"*|*"isn't responding"*) echo "fenêtre système au premier plan : $focus" ; adb shell input keyevent KEYCODE_BACK ;;
+    esac
+    adb shell am start -n "$PKG/.MainActivity" > /dev/null
+    sleep 2
+  done
+  echo "ATTENTION : Hydrogenoid n'a pas le focus ($focus)"
+  return 1
+}
+service_running() { adb shell dumpsys activity services "$PKG" | grep -q "PlaybackService"; }
+
+started=0
+for attempt in 1 2; do
+  focus_app
+  adb shell input keyevent KEYCODE_MEDIA_PLAY_PAUSE
+  sleep 5
+  if service_running; then started=1; break; fi
+  echo "touche média sans effet (essai $attempt)"
+done
 adb exec-out screencap -p > "$OUT/1b-lecture.png"
-if adb shell dumpsys activity services "$PKG" | grep -q "PlaybackService"; then
+if [ "$started" = 1 ]; then
   echo "service de lecture actif pendant la lecture : OK"
 else
   echo "ÉCHEC : le service de lecture ne tourne pas pendant la lecture"
   fail=1
 fi
+focus_app
 adb shell input keyevent KEYCODE_MEDIA_PLAY_PAUSE
 sleep 3
-if adb shell dumpsys activity services "$PKG" | grep -q "PlaybackService"; then
+if service_running; then
   echo "ÉCHEC : le service de lecture tourne encore après l'arrêt"
   fail=1
 else

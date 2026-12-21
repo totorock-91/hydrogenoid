@@ -649,5 +649,11 @@ sécurité des fichiers venus d'Internet, documentation. Ce qui en est sorti :
   androidx.core 1.20.0, curseurs sur la nouvelle API de Material 3. Kotlin, Compose, coroutines,
   Oboe et miniaudio sont déjà à leur dernière version stable.
 - Sauvegarde automatique écrite hors du fil de l'interface.
-- Version **0.5.1** (versionCode 11).
+- Version **0.5.1** (versionCode 11).- 0.5.1 **publiée** (tag `v0.5.1`, workflow vert, APK signé avec ta clé locale à la place de l'APK
+  non signé) : https://github.com/totorock-91/hydrogenoid/releases/tag/v0.5.1 ; `Partage/` à jour
+  (33 fichiers vérifiés).- Vérification finale : la CI du commit de fusion a échoué à l'étape « touche média » de
+  l'émulateur. En cause, la boîte « Pixel Launcher isn't responding » de l'émulateur, qui avait
+  pris le focus (capture à l'appui). L'appli n'y était pour rien : la même étape était verte dans
+  la PR. Script rendu robuste : focus rendu à Hydrogenoid (boîte système refermée) avant
+  l'appui, un second essai.
 
