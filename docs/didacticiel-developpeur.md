@@ -59,6 +59,9 @@ PC `~/.local/share/hydrogenoid/logs/`, Android `files/logs/` (menu ☰ › Journ
 ## 5. Où toucher quoi
 
 - Nouvelle action utilisateur : une fonction dans `AppController`, un bouton dans `ui/`.
+- Nouveau réglage de l'appli : un champ d'`AppState`, sa lecture et son écriture dans
+  `core/app/SettingsCodec.kt` (test d'aller-retour dans `SettingsCodecTest`).
+- Kits, patterns et chansons en ligne : `core/app/OnlineContent.kt` (appelé par `AppController`).
 - Nouveau réglage du moteur : `engine.h` (commande), `jni_bridge.cpp`, `NativeBridge.kt`,
   `AudioEngine.kt`, puis `AppController`.
 - MIDI / DR-101 : `core/app/MidiControl.kt` (routage des notes, pads appris, moniteur).

@@ -311,3 +311,36 @@ class LiveRecordingTest {
         assertEquals(36, LiveRecording.position(132.0, 96, 12))
     }
 }
+
+class SettingsCodecTest {
+    @Test
+    fun everySettingSurvivesARoundTrip() {
+        val changed = org.hydrogenoid.core.app.AppState().copy(
+            metronomeOn = true, midiAutoConnect = false, padPage = 1, logVerbose = true, countInBars = 2,
+            keepScreenOn = false, recordQuantize = false, audioBufferFrames = 512, audioDevice = "Carte USB",
+            interpolation = org.hydrogenoid.core.engine.Interpolation.HERMITE,
+            resolution = org.hydrogenoid.core.app.GridResolution.entries.last(),
+            midiSettings = org.hydrogenoid.core.engine.MidiSettings(channel = 9, clockSync = true, transportFollow = true, syncOffsetMs = 12f),
+            exportSettings = org.hydrogenoid.core.app.AppState().exportSettings.copy(sampleRate = 48000, tailSeconds = 1.5f, loops = 3, includeMetronome = true),
+            padMap = org.hydrogenoid.core.app.AppState().padMap.withAction(3, PadAction.STOP).withNote(0, 61),
+        )
+        val saved = org.hydrogenoid.core.app.SettingsCodec.encode(changed, "DR-101", mapOf("autre.cle" to "gardée", "midi.device" to "vieux"))
+        assertEquals("gardée", saved["autre.cle"], "clé inconnue conservée")
+        assertNull(saved["midi.device"], "ancienne clé retirée")
+        assertEquals("DR-101", org.hydrogenoid.core.app.SettingsCodec.midiDeviceName(saved))
+        val back = org.hydrogenoid.core.app.SettingsCodec.decode(saved, org.hydrogenoid.core.app.AppState())
+        assertEquals(changed, back)
+    }
+
+    @Test
+    fun missingOrBrokenValuesGiveDefaults() {
+        val back = org.hydrogenoid.core.app.SettingsCodec.decode(
+            mapOf("record.countIn" to "99", "audio.bufferFrames" to "-5", "audio.interpolation" to "???", "ui.resolution" to "x"),
+            org.hydrogenoid.core.app.AppState(),
+        )
+        assertEquals(2, back.countInBars)
+        assertEquals(0, back.audioBufferFrames)
+        assertEquals(org.hydrogenoid.core.engine.Interpolation.LINEAR, back.interpolation)
+        assertEquals(44100, back.exportSettings.sampleRate)
+    }
+}

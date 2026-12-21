@@ -1538,127 +1538,34 @@ class AppController(
     fun cancelBusy() {
         when (_state.value.busyKind) {
             BusyKind.EXPORT -> engine.cancelRender()
-            BusyKind.DOWNLOAD -> onlineKitService?.cancel()
+            BusyKind.DOWNLOAD -> online.cancelDownload()
             else -> {}
         }
     }
 
     fun cancelExport() = cancelBusy()
 
-    // ===================================================== kits en ligne (hydrogen-music.org)
+    // ===================================================== contenu en ligne (OnlineContent)
 
-    val onlineKitsAvailable: Boolean get() = onlineKitService != null
+    /** Kits, patterns et chansons en ligne. */
+    val online = OnlineContent(
+        _state, scope, io, kits, onlineKitService, onlineLibraryService,
+        object : OnlineContent.Host {
+            override fun message(text: String) = this@AppController.message(text)
+            override fun importPattern(source: ImportSource) = this@AppController.importPattern(source)
+            override fun openSong(source: ImportSource) = this@AppController.openSong(source)
+            override fun loadKit(kit: KitInfo) = this@AppController.loadKit(kit)
+        },
+    )
 
-    /** Affiche la liste en cache puis, si [refresh], la télécharge à nouveau. */
-    fun loadOnlineKits(refresh: Boolean = true) {
-        val service = onlineKitService ?: return
-        scope.launch {
-            if (_state.value.onlineKits == null) {
-                val cached = withContext(io) { runCatching { service.cachedIndex() }.getOrNull() }
-                if (cached != null) _state.update { it.copy(onlineKits = cached) }
-            }
-            if (!refresh || _state.value.onlineKitsLoading) return@launch
-            _state.update { it.copy(onlineKitsLoading = true, onlineKitsError = null) }
-            val result = withContext(io) { runCatching { service.fetchIndex() } }
-            result.onSuccess { index -> _state.update { it.copy(onlineKits = index, onlineKitsLoading = false) } }
-                .onFailure { e ->
-                    _state.update { it.copy(onlineKitsLoading = false, onlineKitsError = e.message ?: e.toString()) }
-                }
-        }
-    }
-
-    val onlineLibraryAvailable: Boolean get() = onlineLibraryService != null
-
-    /** Liste des patterns et chansons partagés : celle en cache tout de suite, puis la liste à jour. */
-    fun loadOnlineLibrary(refresh: Boolean = true) {
-        val service = onlineLibraryService ?: return
-        scope.launch {
-            if (_state.value.onlineLibrary == null) {
-                val cached = withContext(io) { runCatching { service.cachedLibrary() }.getOrNull() }
-                if (cached != null) _state.update { it.copy(onlineLibrary = cached) }
-            }
-            if (!refresh || _state.value.onlineLibraryLoading) return@launch
-            _state.update { it.copy(onlineLibraryLoading = true, onlineLibraryError = null) }
-            val result = withContext(io) { runCatching { service.fetchLibrary() } }
-            result.onSuccess { lib -> _state.update { it.copy(onlineLibrary = lib, onlineLibraryLoading = false) } }
-                .onFailure { e ->
-                    _state.update { it.copy(onlineLibraryLoading = false, onlineLibraryError = e.message ?: e.toString()) }
-                }
-        }
-    }
-
-    /** Ajoute un pattern partagé à la chanson (notes associées par numéro d'instrument, comme dans Hydrogen). */
-    fun importOnlinePattern(item: OnlineLibraryItem) = downloadOnlineItem(item) { bytes ->
-        importPattern(BytesSource(item.fileName, bytes))
-    }
-
-    /** Ouvre une chanson partagée (copie gardée dans les chansons de l'appli). */
-    fun openOnlineSong(item: OnlineLibraryItem) = downloadOnlineItem(item) { bytes ->
-        openSong(BytesSource(item.fileName, bytes))
-    }
-
-    private fun downloadOnlineItem(item: OnlineLibraryItem, then: (ByteArray) -> Unit) {
-        val service = onlineLibraryService ?: return
-        if (_state.value.onlineLibraryDownloading != null) return
-        _state.update { it.copy(onlineLibraryDownloading = item.url) }
-        scope.launch {
-            val result = withContext(io) { runCatching { service.downloadItem(item) } }
-            _state.update { it.copy(onlineLibraryDownloading = null) }
-            result.onSuccess(then).onFailure { e ->
-                Log.w("patterns-en-ligne", "Échec du téléchargement de « ${item.name} » (${item.url})", e)
-                message("Téléchargement de « ${item.name} » impossible : ${e.message}")
-            }
-        }
-    }
-
-    private class BytesSource(override val displayName: String, private val bytes: ByteArray) : ImportSource {
-        override fun readBytes(): ByteArray = bytes
-    }
-
-    /** Télécharge, vérifie et installe un kit publié sur hydrogen-music.org ; [loadAfter] le charge ensuite. */
-    fun installOnlineKit(kit: OnlineKit, loadAfter: Boolean = false) {
-        val service = onlineKitService ?: return
-        if (_state.value.busy != null) return
-        scope.launch {
-            _state.update { it.copy(busy = "Téléchargement de « ${kit.name} »…", progress = 0f, busyKind = BusyKind.DOWNLOAD) }
-            val downloaded = withContext(io) {
-                runCatching {
-                    service.download(kit) { done, total ->
-                        if (total > 0) _state.update { it.copy(progress = (done.toFloat() / total).coerceIn(0f, 1f) * 0.92f) }
-                    }
-                }
-            }
-            val source = downloaded.getOrElse { e ->
-                _state.update { it.copy(busy = null, progress = null, busyKind = null) }
-                Log.w("kits-en-ligne", "Échec du téléchargement de « ${kit.name} » (${kit.url})", e)
-                message("Téléchargement de « ${kit.name} » impossible : ${e.message}")
-                return@launch
-            }
-            _state.update { it.copy(busy = "Installation de « ${kit.name} »…", progress = 0.96f, busyKind = BusyKind.LOADING) }
-            val installed = withContext(io) {
-                val r = runCatching { kits.install(source) }
-                runCatching { service.cleanup(source) }
-                r
-            }
-            _state.update { it.copy(busy = null, progress = null, busyKind = null) }
-            installed.onSuccess { info ->
-                val list = withContext(io) { kits.list() }
-                _state.update { it.copy(kits = list) }
-                Log.i("kits-en-ligne", "Kit « ${info.name} » installé : ${info.instrumentCount} instruments, ${info.directory}")
-                message("Kit « ${info.name} » installé (${info.instrumentCount} instruments).")
-                if (loadAfter) loadKit(info)
-            }.onFailure { e ->
-                Log.w("kits-en-ligne", "Installation de « ${kit.name} » impossible", e)
-                message("Installation de « ${kit.name} » impossible : ${e.message}")
-            }
-        }
-    }
-
-    /** Kit installé correspondant à un kit en ligne (même nom ou même dossier), ou null. */
-    fun installedKitFor(kit: OnlineKit): KitInfo? = _state.value.kits.firstOrNull { k ->
-        k.name.equals(kit.name, ignoreCase = true) ||
-            (kit.folderName.isNotBlank() && k.directory.replace('\\', '/').substringAfterLast('/').equals(kit.folderName, ignoreCase = true))
-    }
+    val onlineKitsAvailable: Boolean get() = online.kitsAvailable
+    fun loadOnlineKits(refresh: Boolean = true) = online.loadKits(refresh)
+    fun installOnlineKit(kit: OnlineKit, loadAfter: Boolean = false) = online.installKit(kit, loadAfter)
+    fun installedKitFor(kit: OnlineKit): KitInfo? = online.installedKitFor(kit)
+    val onlineLibraryAvailable: Boolean get() = online.libraryAvailable
+    fun loadOnlineLibrary(refresh: Boolean = true) = online.loadLibrary(refresh)
+    fun importOnlinePattern(item: OnlineLibraryItem) = online.importPattern(item)
+    fun openOnlineSong(item: OnlineLibraryItem) = online.openSong(item)
 
     // ================================================================ journal de session
 
@@ -1700,74 +1607,15 @@ class AppController(
     // ============================================================== réglages et session
 
     private fun applySettings(s: Map<String, String>) {
-        val midi = MidiSettings(
-            channel = s["midi.channel"]?.toIntOrNull() ?: -1,
-            clockSync = s["midi.clockSync"] == "true",
-            transportFollow = s["midi.transportFollow"] == "true",
-            syncOffsetMs = s["midi.offsetMs"]?.toFloatOrNull() ?: 0f,
-        )
-        // Réglages d'export de la 0.3 (48 kHz / 24 bits par défaut) remplacés par 44,1 kHz / 16 bits.
-        val exportV2 = s["export.v"] == "2"
-        val export = ExportSettings(
-            sampleRate = (if (exportV2) s["export.sampleRate"]?.toIntOrNull() else null)?.takeIf { it in ExportSettings.SAMPLE_RATES } ?: 44100,
-            format = ExportFormat.PCM16,
-            tailSeconds = s["export.tail"]?.toFloatOrNull() ?: 3f,
-            loops = s["export.loops"]?.toIntOrNull() ?: 1,
-            includeMetronome = s["export.metronome"] == "true",
-        )
-        val resolution = runCatching { GridResolution.valueOf(s["ui.resolution"] ?: "") }.getOrDefault(GridResolution.SIXTEENTH)
-        val padMap = PadMap.parse(s["pads.notes"], s["pads.actions"], s["pads.enabled"], s["pads.patterns"])
-        rememberedMidiName = s["midi.deviceName"].orEmpty()
-        val verbose = s["log.verbose"] == "true"
-        logStore?.verbose = verbose
-        _state.update {
-            it.copy(
-                midiSettings = midi, exportSettings = export, resolution = resolution, metronomeOn = s["metronome.on"] == "true",
-                midiAutoConnect = s["midi.auto"] != "false", padMap = padMap, padPage = s["pads.page"]?.toIntOrNull()?.coerceAtLeast(0) ?: 0,
-                logVerbose = verbose,
-                countInBars = s["record.countIn"]?.toIntOrNull()?.coerceIn(0, 2) ?: 1,
-                keepScreenOn = s["play.keepScreenOn"] != "false",
-                recordQuantize = s["record.quantize"] != "false",
-                audioBufferFrames = s["audio.bufferFrames"]?.toIntOrNull()?.coerceAtLeast(0) ?: 0,
-                audioDevice = s["audio.device"].orEmpty(),
-                interpolation = Interpolation.entries.firstOrNull { it.name == s["audio.interpolation"] } ?: Interpolation.LINEAR,
-            )
-        }
-        engine.setMidiSettings(midi)
+        rememberedMidiName = SettingsCodec.midiDeviceName(s)
+        _state.update { SettingsCodec.decode(s, it) }
+        logStore?.verbose = _state.value.logVerbose
+        engine.setMidiSettings(_state.value.midiSettings)
     }
 
     private fun saveSettings(extra: Map<String, String> = emptyMap()) {
-        val st = _state.value
-        val values = runCatching { storage.loadSettings() }.getOrDefault(emptyMap()).toMutableMap()
-        values["midi.channel"] = st.midiSettings.channel.toString()
-        values["midi.clockSync"] = st.midiSettings.clockSync.toString()
-        values["midi.transportFollow"] = st.midiSettings.transportFollow.toString()
-        values["midi.offsetMs"] = st.midiSettings.syncOffsetMs.toString()
-        values["export.v"] = "2"
-        values["export.sampleRate"] = st.exportSettings.sampleRate.toString()
-        values["export.format"] = st.exportSettings.format.name
-        values["export.tail"] = st.exportSettings.tailSeconds.toString()
-        values["export.loops"] = st.exportSettings.loops.toString()
-        values["export.metronome"] = st.exportSettings.includeMetronome.toString()
-        values["ui.resolution"] = st.resolution.name
-        values["metronome.on"] = st.metronomeOn.toString()
-        values["session.songPath"] = st.songPath ?: ""
-        values["midi.auto"] = st.midiAutoConnect.toString()
-        values["midi.deviceName"] = rememberedMidiName
-        values.remove("midi.device")
-        values["pads.notes"] = st.padMap.serializeNotes()
-        values["pads.actions"] = st.padMap.serializeActions()
-        values["pads.enabled"] = st.padMap.enabled.toString()
-        values["pads.patterns"] = st.padMap.serializePatterns()
-        values["pads.page"] = st.padPage.toString()
-        values["log.verbose"] = st.logVerbose.toString()
-        values["record.countIn"] = st.countInBars.toString()
-        values["play.keepScreenOn"] = st.keepScreenOn.toString()
-        values["record.quantize"] = st.recordQuantize.toString()
-        values["audio.bufferFrames"] = st.audioBufferFrames.toString()
-        values["audio.device"] = st.audioDevice
-        values["audio.interpolation"] = st.interpolation.name
-        values.putAll(extra)
+        val previous = runCatching { storage.loadSettings() }.getOrDefault(emptyMap())
+        val values = SettingsCodec.encode(_state.value, rememberedMidiName, previous) + extra
         // Écritures dans l'ordre des changements : la dernière valeur gagne toujours.
         scope.launch(settingsIo) { runCatching { storage.saveSettings(values) } }
     }
