@@ -253,6 +253,8 @@ void SampleCache::purgeUnused() {
 
 std::shared_ptr<Sample> applySampleEdits(const Sample& in, const SampleEdits& e, std::string* warning) {
     const bool loopsSet = e.startFrame != 0 || e.loopFrame != 0 || e.endFrame != 0 || e.loops != 0;
+    // Mode inconnu : en avant (Sample::parse_loop_mode d'Hydrogen).
+    const int mode = (e.mode == 1 || e.mode == 2) ? e.mode : 0;
     if (!loopsSet && e.volume.empty() && e.pan.empty()) return nullptr;
     if (in.frames <= 0) return nullptr;
 
@@ -278,7 +280,7 @@ std::shared_ptr<Sample> applySampleEdits(const Sample& in, const SampleEdits& e,
             const int loopLength = e.endFrame - e.loopFrame;
             const int newLength = fullLength + loopLength * e.loops;
             std::vector<float> nl(static_cast<size_t>(newLength)), nr(static_cast<size_t>(newLength));
-            if (e.mode == 1 && (e.loops == 0 || fullLoop)) {
+            if (mode == 1 && (e.loops == 0 || fullLoop)) {
                 if (fullLoop) {
                     for (int i = 0, j = e.endFrame; i < fullLength; ++i, --j) {
                         nl[i] = at(l, j);
@@ -302,8 +304,8 @@ std::shared_ptr<Sample> applySampleEdits(const Sample& in, const SampleEdits& e,
                 }
             }
             int x = fullLength;
-            bool forward = e.mode == 0;
-            const bool pingPong = e.mode == 2;
+            bool forward = mode == 0;
+            const bool pingPong = mode == 2;
             for (int k = 0; k < e.loops; ++k) {
                 if (forward) {
                     for (int i = 0; i < loopLength; ++i) {
@@ -330,10 +332,16 @@ std::shared_ptr<Sample> applySampleEdits(const Sample& in, const SampleEdits& e,
         if (points.empty() || frames <= 0) return;
         const float invResolution = static_cast<float>(frames) / 841.0f;
         for (size_t i = 1; i < points.size(); ++i) {
-            float y = isPan ? (45 - points[i - 1].second) / 45.0f : (91 - points[i - 1].second) / 91.0f;
-            const float k = isPan ? (45 - points[i].second) / 45.0f : (91 - points[i].second) / 91.0f;
-            int start = static_cast<int>(points[i - 1].first * invResolution);
-            int end = static_cast<int>(points[i].first * invResolution);
+            auto level = [&](int v) {
+                const float c = static_cast<float>(std::clamp(v, -1000, 1000));
+                return isPan ? (45 - c) / 45.0f : (91 - c) / 91.0f;
+            };
+            float y = level(points[i - 1].second);
+            const float k = level(points[i].second);
+            // L'éditeur d'Hydrogen écrit des positions de 0 à 841 : bornées ici (fichier abîmé).
+            auto toFrame = [&](int position) { return static_cast<int>(std::clamp(position, 0, 841) * invResolution); };
+            int start = toFrame(points[i - 1].first);
+            int end = toFrame(points[i].first);
             if (i == points.size() - 1) end = frames;
             const int length = end - start;
             const float step = length != 0 ? (y - k) / length : 0.0f;
