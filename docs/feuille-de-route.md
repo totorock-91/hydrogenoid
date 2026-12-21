@@ -38,20 +38,20 @@ attente de version.
 |---|---|---|---|
 | [#13](https://github.com/totorock-91/hydrogenoid/issues/13) | Éditeur d'échantillons (bornes, boucles, enveloppes) | gros | fait (PR #25 et #27 du fork) ; Rubber Band non repris |
 | [#14](https://github.com/totorock-91/hydrogenoid/issues/14) | Automation de vélocité du mode chanson | moyen | fait (PR #21 du fork) |
-| [#15](https://github.com/totorock-91/hydrogenoid/issues/15) | Découper `AppController` en modules | moyen | à faire |
+| [#15](https://github.com/totorock-91/hydrogenoid/issues/15) | Découper `AppController` en modules | moyen | en partie : réglages et contenu en ligne sortis (PR #26 du fork) |
 
 ## 5. Outillage et qualité
 
 | Ticket | Sujet | Effort | État |
 |---|---|---|---|
 | [#16](https://github.com/totorock-91/hydrogenoid/issues/16) | Mettre à jour les actions GitHub obsolètes | petit | fait (PR #21 du fork) |
-| [#17](https://github.com/totorock-91/hydrogenoid/issues/17) | Releases construites et signées automatiquement à chaque tag | moyen | en cours (PR #23 du fork) |
+| [#17](https://github.com/totorock-91/hydrogenoid/issues/17) | Releases construites et signées automatiquement à chaque tag | moyen | fait (PR #23 du fork) ; signature dès que la clé est dans les secrets |
 | [#18](https://github.com/totorock-91/hydrogenoid/issues/18) | Sanitizers (ASan, TSan) et fuzzing des lecteurs de fichiers | moyen | fait (PR #21 du fork) |
-| [#22](https://github.com/totorock-91/hydrogenoid/issues/22) | Conformité au test fonctionnel `test_adsr` d'Hydrogen (attaque, relâchement, couches) | moyen | à faire |
+| [#22](https://github.com/totorock-91/hydrogenoid/issues/22) | Conformité au test fonctionnel `test_adsr` d'Hydrogen (attaque, relâchement, couches) | moyen | interpolation corrigée ; reste un effet du tampon audio d'Hydrogen (voir le ticket) |
 
 ## 6. Avec blgms
 
 | Ticket | Sujet | Effort | État |
 |---|---|---|---|
 | [#19](https://github.com/totorock-91/hydrogenoid/issues/19) | Reprendre les idées de la PR blgms/hydrogenoid#2 dans la nouvelle architecture | moyen | fait (PR #24 du fork) |
-| [#20](https://github.com/totorock-91/hydrogenoid/issues/20) | Numéros de version alignés (prochaine version de la refonte : 0.5.0) | petit | à faire |
+| [#20](https://github.com/totorock-91/hydrogenoid/issues/20) | Numéros de version alignés (prochaine version de la refonte : 0.5.0) | petit | prêt : `tools/release/set-version.sh 0.5.0 10` le jour de la release |

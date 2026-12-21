@@ -10,9 +10,12 @@ Boîte à rythmes compatible [Hydrogen](https://github.com/hydrogen-music/hydrog
   (séquence, patterns empilés, timeline de tempo, boucle).
 - Lecture et écriture des **.h2song** (Hydrogen 0.9 à 2.0 en lecture, format 1.2.7 en écriture,
   aller-retour sans perte) et des **.h2pattern** ; import et export **MIDI** standard.
+- **Éditeur d'échantillon** comme celui d'Hydrogen : début, fin, boucles (avant, arrière,
+  aller-retour), enveloppes de volume et de panoramique, relus et joués comme dans Hydrogen.
 - **Mixeur** : volume, panoramique, mute/solo, vu-mètres, **compresseur et réverb par piste**,
   maître avec limiteur, swing et humanisation.
-- Pads 4×4 multitouche, **enregistrement en direct**, entrée **MIDI** et **synchro d'horloge MIDI**.
+- Pads 4×4 multitouche, **enregistrement en direct** (calé sur la grille ou au tick près), entrée
+  **MIDI** et **synchro d'horloge MIDI**.
 - **Swissonic DR-101 comme contrôleur** (USB) : connexion automatique au branchement, pads
   appris dans l'ordre de l'écran quelle que soit leur note, actions de pilotage (lecture,
   enregistrement, tap tempo, patterns), moniteur MIDI.
