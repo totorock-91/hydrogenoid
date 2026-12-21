@@ -289,8 +289,9 @@ exports, téléchargements de kits, erreurs, décrochages audio, et plantages é
 
 ## 12. Limites connues de la version 0.4.0
 
-- Pas encore d'éditeur d'échantillons (bouclage, enveloppes, Rubber Band d'Hydrogen) : ces
-  réglages sont conservés dans les fichiers mais pas appliqués.
+- Pas encore d'éditeur d'échantillons. Les réglages faits dans celui d'Hydrogen (début, fin,
+  boucles avant/arrière/aller-retour, enveloppes de volume et de panoramique) sont joués comme
+  dans Hydrogen ; seul l'étirement Rubber Band ne l'est pas (signalé dans le journal).
 - Les effets LADSPA d'Hydrogen ne sont pas joués (remplacés par le compresseur et la réverb par
   piste). L'automation de vélocité du mode chanson est jouée et exportée (WAV, MIDI) comme dans
   Hydrogen, mais pas encore modifiable dans l'interface.

@@ -21,7 +21,13 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), num
 - Écrans étroits (moins de 380 dp) : barre de tempo compacte et boucle en icône, rien n'est coupé.
 - Journal (Android) : les alertes mémoire distinguent la mémoire faible pendant l'utilisation de
   la simple mise en arrière-plan.
-- Moteur natif : version 8 (décompte, latence, sortie audio, automation de vélocité, interpolation).
+- Moteur natif : version 9 (décompte, latence, sortie audio, automation de vélocité, interpolation,
+  réglages d'échantillon).
+- **Réglages de l'éditeur d'échantillons d'Hydrogen joués** : début, fin, boucles (avant,
+  arrière, aller-retour) et enveloppes de volume et de panoramique des couches éditées dans
+  Hydrogen sont appliqués au chargement, comme Hydrogen 1.2 ; essayé sur la chanson de test
+  d'Hydrogen 1.2.2 (caisse claire bouclée 3 fois : 19 526 trames, comme Hydrogen). Rubber Band
+  n'est pas pris en charge (signalé dans le journal).
 - **Releases automatiques** : un tag `vX.Y.Z` construit et teste tout (APK, Linux, Windows,
   guide, didacticiel, empreintes) et prépare une release en brouillon ; APK signé seulement si la
   clé est dans les secrets du dépôt. `tools/release/set-version.sh` change la version partout ;

@@ -164,7 +164,7 @@ ReverbParams unpackReverb(bool enabled, const std::vector<jfloat>& fv, size_t o)
 
 #define JNI_FN(ret, name) extern "C" JNIEXPORT ret JNICALL Java_org_hydrogenoid_core_engine_NativeBridge_##name
 
-JNI_FN(jint, nVersion)(JNIEnv*, jclass) { return 8; }
+JNI_FN(jint, nVersion)(JNIEnv*, jclass) { return 9; }
 
 JNI_FN(jlong, nCreate)(JNIEnv*, jclass, jint sampleRate, jint bufferFrames) {
     auto* h = new Handle();
@@ -266,6 +266,40 @@ JNI_FN(jint, nKitAddLayer)(JNIEnv* env, jclass, jlong builder, jint instrument, 
     layer.pitch = pitch;
     comp.layers.push_back(std::move(layer));
     return static_cast<jint>(error);
+}
+
+// Sample editor settings of the layer just added (Hydrogen <ismodified>): loops [mode, start,
+// loop, end, count], then volume and pan envelopes as (position, value) pairs.
+JNI_FN(void, nKitLayerEdits)(JNIEnv* env, jclass, jlong builder, jint instrument, jint component,
+                             jintArray loops, jintArray volume, jintArray pan) {
+    auto* b = reinterpret_cast<KitBuilder*>(builder);
+    if (instrument < 0 || instrument >= static_cast<int>(b->kit->instruments.size())) return;
+    KitInstrument& ki = b->kit->instruments[instrument];
+    if (component < 0 || component >= static_cast<int>(ki.components.size())) return;
+    Component& comp = ki.components[component];
+    if (comp.layers.empty() || comp.layers.back().sample == nullptr) return;
+    const auto lv = ints(env, loops);
+    SampleEdits e;
+    e.mode = at(lv, 0, 0);
+    e.startFrame = at(lv, 1, 0);
+    e.loopFrame = at(lv, 2, 0);
+    e.endFrame = at(lv, 3, 0);
+    e.loops = at(lv, 4, 0);
+    const auto vv = ints(env, volume);
+    for (size_t k = 0; k + 1 < vv.size(); k += 2) e.volume.emplace_back(vv[k], vv[k + 1]);
+    const auto pv = ints(env, pan);
+    for (size_t k = 0; k + 1 < pv.size(); k += 2) e.pan.emplace_back(pv[k], pv[k + 1]);
+    std::string warning;
+    Layer& layer = comp.layers.back();
+    auto edited = applySampleEdits(*layer.sample, e, &warning);
+    if (!warning.empty()) {
+        H2_LOGW("kit", "Boucles de l'échantillon ignorées pour « %s » : %s", ki.name.c_str(), warning.c_str());
+    }
+    if (edited != nullptr) {
+        H2_LOGI("kit", "Échantillon édité dans Hydrogen pour « %s » : %d trames (boucles %d, enveloppes %d/%d points)",
+                ki.name.c_str(), edited->frames, e.loops, static_cast<int>(e.volume.size()), static_cast<int>(e.pan.size()));
+        layer.sample = std::move(edited);
+    }
 }
 
 JNI_FN(void, nKitCommit)(JNIEnv*, jclass, jlong handle, jlong builder) {
