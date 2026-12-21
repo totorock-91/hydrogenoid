@@ -22,6 +22,10 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), num
 - Journal (Android) : les alertes mémoire distinguent la mémoire faible pendant l'utilisation de
   la simple mise en arrière-plan.
 - Moteur natif : version 8 (décompte, latence, sortie audio, automation de vélocité, interpolation).
+- **Releases automatiques** : un tag `vX.Y.Z` construit et teste tout (APK, Linux, Windows,
+  guide, didacticiel, empreintes) et prépare une release en brouillon ; APK signé seulement si la
+  clé est dans les secrets du dépôt. `tools/release/set-version.sh` change la version partout ;
+  un test vérifie qu'APK, cœur et PC annoncent la même version.
 - **Interpolation comme Hydrogen** : les notes transposées et les échantillons rééchantillonnés
   (44,1 kHz joués à 48 kHz, courant sur téléphone) utilisent par défaut l'interpolation linéaire
   d'Hydrogen (avant : Hermite). Les cinq modes d'Hydrogen sont au choix dans les Préférences,
