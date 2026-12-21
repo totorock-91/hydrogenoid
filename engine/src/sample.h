@@ -7,6 +7,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace h2 {
@@ -58,6 +59,24 @@ std::shared_ptr<Sample> loadSampleFile(const std::string& path, SampleLoadError*
 // reads outside [bytes], whatever their content (fuzzed by the engine tests).
 std::shared_ptr<Sample> loadSampleFromMemory(const std::vector<unsigned char>& bytes, const std::string& name,
                                              SampleLoadError* error);
+
+// Sample editor settings of a song layer (Hydrogen's Sample::Loops and envelopes, stored
+// when <ismodified> is true). Applied once, at load time, like Hydrogen 1.2 (Sample::load).
+struct SampleEdits {
+    int mode = 0;          // 0 forward, 1 reverse, 2 ping-pong
+    int startFrame = 0;
+    int loopFrame = 0;
+    int endFrame = 0;
+    int loops = 0;
+    // Points (position 0..841, value): volume 0 = full .. 91 = silent; pan 0 = left .. 90 = right.
+    std::vector<std::pair<int, int>> volume;
+    std::vector<std::pair<int, int>> pan;
+};
+
+// New sample with the edits applied (Hydrogen's apply_loops, apply_velocity, apply_pan),
+// or nullptr when there is nothing to change. [warning] receives the reason why the loop
+// settings were ignored, if they were (same checks as Hydrogen).
+std::shared_ptr<Sample> applySampleEdits(const Sample& in, const SampleEdits& edits, std::string* warning);
 
 // Decoded samples shared between kits, songs and offline renders. Only used
 // from non real-time threads.

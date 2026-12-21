@@ -1,5 +1,6 @@
 package org.hydrogenoid.core.engine
 
+import org.hydrogenoid.core.log.Log
 import org.hydrogenoid.core.model.CompressorSettings
 import org.hydrogenoid.core.model.Instrument
 import org.hydrogenoid.core.model.MAX_INSTRUMENTS
@@ -69,6 +70,20 @@ class NativeAudioEngine(requestedSampleRate: Int, bufferFrames: Int = 0) : Audio
                             layer.gain, layer.pitch, path,
                         )
                         if (rc == 0) loaded++ else missing += "${inst.name} : ${layer.filename}"
+                        // Réglages de l'éditeur d'échantillons d'Hydrogen (chansons), appliqués au chargement.
+                        val edit = layer.sampleEdit
+                        if (rc == 0 && edit != null && edit.isModified) {
+                            val mode = when (edit.mode) { "reverse" -> 1; "pingpong" -> 2; else -> 0 }
+                            NativeBridge.nKitLayerEdits(
+                                builder, index, ci,
+                                intArrayOf(mode, edit.startFrame, edit.loopFrame, edit.endFrame, edit.loops),
+                                edit.volumeEnvelope.flatMap { listOf(it.first, it.second) }.toIntArray(),
+                                edit.panEnvelope.flatMap { listOf(it.first, it.second) }.toIntArray(),
+                            )
+                            if (edit.useRubber != 0) {
+                                Log.w("kit", "« ${inst.name} » : étirement Rubber Band d'Hydrogen non pris en charge (échantillon joué sans)")
+                            }
+                        }
                     }
                 }
             }

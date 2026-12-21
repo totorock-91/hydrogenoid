@@ -247,4 +247,128 @@ void SampleCache::purgeUnused() {
     }
 }
 
+// ---------------------------------------------------------------------------
+// Sample editor settings (Hydrogen 1.2.7, Sample.cpp)
+// ---------------------------------------------------------------------------
+
+std::shared_ptr<Sample> applySampleEdits(const Sample& in, const SampleEdits& e, std::string* warning) {
+    const bool loopsSet = e.startFrame != 0 || e.loopFrame != 0 || e.endFrame != 0 || e.loops != 0;
+    // Mode inconnu : en avant (Sample::parse_loop_mode d'Hydrogen).
+    const int mode = (e.mode == 1 || e.mode == 2) ? e.mode : 0;
+    if (!loopsSet && e.volume.empty() && e.pan.empty()) return nullptr;
+    if (in.frames <= 0) return nullptr;
+
+    std::vector<float> l = in.channel(0);
+    std::vector<float> r = in.channel(1);
+    int frames = in.frames;
+    // Hydrogen reads one frame past the end in reverse mode (index end_frame): zero here.
+    auto at = [&](const std::vector<float>& d, int i) { return (i >= 0 && i < static_cast<int>(d.size())) ? d[i] : 0.0f; };
+
+    if (loopsSet) {
+        const char* problem = nullptr;
+        if (e.startFrame < 0) problem = "début négatif";
+        else if (e.loopFrame < e.startFrame) problem = "début de boucle avant le début";
+        else if (e.endFrame < e.loopFrame) problem = "fin avant le début de boucle";
+        else if (e.endFrame > frames) problem = "fin après la fin de l'échantillon";
+        else if (e.loops < 0) problem = "nombre de boucles négatif";
+        else if (static_cast<long long>(e.endFrame - e.loopFrame) * e.loops > 50'000'000LL) problem = "boucles trop longues";
+        if (problem != nullptr) {
+            if (warning != nullptr) *warning = problem;
+        } else {
+            const bool fullLoop = e.startFrame == e.loopFrame;
+            const int fullLength = e.endFrame - e.startFrame;
+            const int loopLength = e.endFrame - e.loopFrame;
+            const int newLength = fullLength + loopLength * e.loops;
+            std::vector<float> nl(static_cast<size_t>(newLength)), nr(static_cast<size_t>(newLength));
+            if (mode == 1 && (e.loops == 0 || fullLoop)) {
+                if (fullLoop) {
+                    for (int i = 0, j = e.endFrame; i < fullLength; ++i, --j) {
+                        nl[i] = at(l, j);
+                        nr[i] = at(r, j);
+                    }
+                } else {
+                    const int toLoop = e.loopFrame - e.startFrame;
+                    for (int i = 0; i < toLoop; ++i) {
+                        nl[i] = l[e.startFrame + i];
+                        nr[i] = r[e.startFrame + i];
+                    }
+                    for (int i = toLoop, j = e.endFrame; i < fullLength; ++i, --j) {
+                        nl[i] = at(l, j);
+                        nr[i] = at(r, j);
+                    }
+                }
+            } else {
+                for (int i = 0; i < fullLength; ++i) {
+                    nl[i] = l[e.startFrame + i];
+                    nr[i] = r[e.startFrame + i];
+                }
+            }
+            int x = fullLength;
+            bool forward = mode == 0;
+            const bool pingPong = mode == 2;
+            for (int k = 0; k < e.loops; ++k) {
+                if (forward) {
+                    for (int i = 0; i < loopLength; ++i) {
+                        nl[x + i] = l[e.loopFrame + i];
+                        nr[x + i] = r[e.loopFrame + i];
+                    }
+                } else {
+                    for (int i = e.endFrame, y = x; i > e.loopFrame; --i, ++y) {
+                        nl[y] = at(l, i);
+                        nr[y] = at(r, i);
+                    }
+                }
+                x += loopLength;
+                if (pingPong) forward = !forward;
+            }
+            l.swap(nl);
+            r.swap(nr);
+            frames = newLength;
+        }
+    }
+
+    // Envelopes: x on a 841-wide scale of the (looped) sample, linear between points.
+    auto envelope = [&](const std::vector<std::pair<int, int>>& points, bool isPan) {
+        if (points.empty() || frames <= 0) return;
+        const float invResolution = static_cast<float>(frames) / 841.0f;
+        for (size_t i = 1; i < points.size(); ++i) {
+            auto level = [&](int v) {
+                const float c = static_cast<float>(std::clamp(v, -1000, 1000));
+                return isPan ? (45 - c) / 45.0f : (91 - c) / 91.0f;
+            };
+            float y = level(points[i - 1].second);
+            const float k = level(points[i].second);
+            // L'éditeur d'Hydrogen écrit des positions de 0 à 841 : bornées ici (fichier abîmé).
+            auto toFrame = [&](int position) { return static_cast<int>(std::clamp(position, 0, 841) * invResolution); };
+            int start = toFrame(points[i - 1].first);
+            int end = toFrame(points[i].first);
+            if (i == points.size() - 1) end = frames;
+            const int length = end - start;
+            const float step = length != 0 ? (y - k) / length : 0.0f;
+            for (int z = start; z < end; ++z) {
+                if (z >= 0 && z < frames) {
+                    if (!isPan) {
+                        l[z] *= y;
+                        r[z] *= y;
+                    } else if (y < 0) {
+                        l[z] *= 1 + y;   // Hydrogen: only one channel is changed
+                    } else if (y > 0) {
+                        r[z] *= 1 - y;
+                    }
+                }
+                y -= step;
+            }
+        }
+    };
+    envelope(e.volume, false);
+    envelope(e.pan, true);
+
+    auto out = std::make_shared<Sample>();
+    out->left = std::move(l);
+    out->right = std::move(r);
+    out->frames = frames;
+    out->sampleRate = in.sampleRate;
+    return out;
+}
+
 } // namespace h2

@@ -77,8 +77,28 @@ class EngineIntegrationTest {
     }
 
     @Test
+    fun hydrogenSampleEditsAreAppliedAtLoad() {
+        // test_song_1.2.2 d'Hydrogen : Snare-Hardest.wav éditée (boucle 842–5513, 3 fois, enveloppes).
+        val song = H2SongFormat.parse(File(repo, "core/src/jvmTest/resources/hydrogen-tests/songs/test_song_1.2.2.h2song").readText())
+        val dir = Files.createTempDirectory("h2edit").toFile()
+        val engine = NativeAudioEngine(44100)
+        try {
+            val kits = FileKitRepository(File(dir, "drumkits"), bundledDirs = listOf(File(resources, "common/drumkits")))
+            engine.pollLogs()
+            engine.loadInstruments(song.instruments) { inst, ci, li -> kits.resolveSample(inst, inst.components[ci].layers[li], null) }
+            val edited = engine.pollLogs().filter { it.message.contains("Échantillon édité dans Hydrogen") }
+            assertEquals(1, edited.size, edited.joinToString { it.message })
+            // 5513 trames, puis 3 fois la boucle de 5513 - 842 = 4671 trames.
+            assertTrue(edited.single().message.contains("19526 trames (boucles 3, enveloppes 2/2 points)"), edited.single().message)
+        } finally {
+            engine.release()
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
     fun nativeLibraryAnswers() {
-        assertEquals(8, NativeBridge.nVersion())
+        assertEquals(9, NativeBridge.nVersion())
     }
 
     @Test

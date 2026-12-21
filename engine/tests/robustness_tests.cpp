@@ -199,6 +199,48 @@ static void fuzzDecoders(const std::string& flacPath, int iterations) {
 }
 
 // ---------------------------------------------------------------------------
+// 1b. Sample editor settings from files: any values, never outside the sample
+// ---------------------------------------------------------------------------
+
+static void fuzzSampleEdits(int iterations) {
+    Sample base;
+    base.frames = 3000;
+    base.sampleRate = 44100;
+    for (int i = 0; i < base.frames; ++i) {
+        base.left.push_back(static_cast<float>(std::sin(i * 0.05)));
+        base.right.push_back(static_cast<float>(std::cos(i * 0.05)));
+    }
+    Rng r(0xED17);
+    auto value = [&](int scale) {
+        const int pick = r.below(8);
+        if (pick == 0) return -r.below(5000);
+        if (pick == 1) return 2147483647;
+        if (pick == 2) return -2147483647 - 1;
+        return r.below(scale);
+    };
+    int applied = 0;
+    for (int it = 0; it < iterations; ++it) {
+        SampleEdits e;
+        e.mode = value(4);
+        e.startFrame = value(3200);
+        e.loopFrame = value(3200);
+        e.endFrame = value(3200);
+        e.loops = value(12);
+        const int nv = r.below(6), np = r.below(6);
+        for (int k = 0; k < nv; ++k) e.volume.emplace_back(value(1000), value(120));
+        for (int k = 0; k < np; ++k) e.pan.emplace_back(value(1000), value(120));
+        std::string warning;
+        auto s = applySampleEdits(base, e, &warning);
+        if (s != nullptr) {
+            ++applied;
+            CHECK(s->frames >= 0 && static_cast<int>(s->left.size()) == s->frames && static_cast<int>(s->right.size()) == s->frames,
+                  "edit %d: incoherent sample (%d frames)", it, s->frames);
+        }
+    }
+    std::printf("réglages d'échantillon : %d jeux aberrants, %d appliqués, aucun plantage\n", iterations, applied);
+}
+
+// ---------------------------------------------------------------------------
 // 2. Threads: UI commands + audio rendering + log polling
 // ---------------------------------------------------------------------------
 
@@ -357,6 +399,7 @@ int main(int argc, char** argv) {
     const int iterations = argc > 2 ? std::atoi(argv[2]) : 400;
     const double seconds = argc > 3 ? std::atof(argv[3]) : 2.0;
     fuzzDecoders(flac, iterations);
+    fuzzSampleEdits(iterations * 2);
     stressThreads(seconds);
     std::printf("%d checks, %d failures\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;

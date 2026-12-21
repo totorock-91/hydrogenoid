@@ -541,6 +541,72 @@ static void testInterpolationModes() {
     }
 }
 
+// Éditeur d'échantillons d'Hydrogen (Sample::apply_loops/velocity/pan) : rampe dont chaque
+// trame vaut son numéro, pour vérifier chaque recopie.
+static void testSampleEdits() {
+    Sample ramp;
+    ramp.frames = 100;
+    ramp.sampleRate = kRate;
+    for (int i = 0; i < 100; ++i) {
+        ramp.left.push_back(static_cast<float>(i));
+        ramp.right.push_back(static_cast<float>(i));
+    }
+    auto values = [](const std::shared_ptr<Sample>& s) {
+        std::vector<int> v;
+        for (int i = 0; i < s->frames; ++i) v.push_back(static_cast<int>(s->left[i]));
+        return v;
+    };
+    std::string warning;
+    SampleEdits none;
+    CHECK(applySampleEdits(ramp, none, &warning) == nullptr, "no edit: sample unchanged");
+
+    SampleEdits fwd;
+    fwd.startFrame = 10; fwd.loopFrame = 20; fwd.endFrame = 30; fwd.loops = 2;
+    auto a = applySampleEdits(ramp, fwd, &warning);
+    std::vector<int> expectA;
+    for (int i = 10; i < 30; ++i) expectA.push_back(i);
+    for (int k = 0; k < 2; ++k) for (int i = 20; i < 30; ++i) expectA.push_back(i);
+    CHECK(a != nullptr && values(a) == expectA, "forward loops: start..end then loop..end twice");
+
+    SampleEdits rev;
+    rev.mode = 1; rev.startFrame = 10; rev.loopFrame = 20; rev.endFrame = 30;
+    auto b = applySampleEdits(ramp, rev, &warning);
+    std::vector<int> expectB;
+    for (int i = 10; i < 20; ++i) expectB.push_back(i);
+    for (int j = 30; j > 20; --j) expectB.push_back(j);   // Hydrogen lit la trame « fin » incluse
+    CHECK(b != nullptr && values(b) == expectB, "reverse without loops: start..loop, then end..loop backwards");
+
+    SampleEdits pp;
+    pp.mode = 2; pp.startFrame = 0; pp.loopFrame = 90; pp.endFrame = 95; pp.loops = 2;
+    auto c = applySampleEdits(ramp, pp, &warning);
+    std::vector<int> expectC;
+    for (int i = 0; i < 95; ++i) expectC.push_back(i);
+    for (int i = 95; i > 90; --i) expectC.push_back(i);   // Hydrogen commence l'aller-retour par le retour
+    for (int i = 90; i < 95; ++i) expectC.push_back(i);   // puis l'aller
+    CHECK(c != nullptr && values(c) == expectC, "ping-pong loops alternate");
+
+    SampleEdits bad;
+    bad.startFrame = 50; bad.loopFrame = 40; bad.endFrame = 60;
+    warning.clear();
+    CHECK(applySampleEdits(ramp, bad, &warning) != nullptr || !warning.empty(), "invalid loops reported");
+    CHECK(!warning.empty(), "invalid loops ignored with a warning");
+
+    // Volume : de 1 (valeur 0) à 0 (valeur 91), linéaire sur toute la longueur.
+    Sample ones = ramp;
+    std::fill(ones.left.begin(), ones.left.end(), 1.0f);
+    std::fill(ones.right.begin(), ones.right.end(), 1.0f);
+    SampleEdits vol;
+    vol.volume = {{0, 0}, {841, 91}};
+    auto d = applySampleEdits(ones, vol, &warning);
+    CHECK(d != nullptr && std::fabs(d->left[0] - 1.0f) < 1e-6f && std::fabs(d->left[50] - 0.5f) < 1e-3f && d->left[99] < 0.02f,
+          "volume envelope ramps down (%f %f %f)", d ? d->left[0] : -1.0f, d ? d->left[50] : -1.0f, d ? d->left[99] : -1.0f);
+    // Panoramique tout à gauche (valeur 0) : la droite est coupée, la gauche intacte.
+    SampleEdits pan;
+    pan.pan = {{0, 0}, {841, 0}};
+    auto p2 = applySampleEdits(ones, pan, &warning);
+    CHECK(p2 != nullptr && p2->left[40] == 1.0f && std::fabs(p2->right[40]) < 1e-6f, "pan envelope hard left");
+}
+
 // Les nombres dénormaux sont remis à zéro pendant le rendu, puis le mode est rétabli.
 static void testNoDenormals() {
     volatile float tiny = 1.0e-39f;   // dénormal
@@ -662,6 +728,7 @@ int main(int argc, char** argv) {
     testSongModeTimeline();
     testLayersAndMuteGroup();
     testInterpolationModes();
+    testSampleEdits();
     testCompressor();
     testReverbTail();
     testWavRoundTripAndRender(dir);
