@@ -106,7 +106,10 @@ DR-101 joue la page affichée. Le bouton **DR-101** (vert quand elle est branch�
 réglage de ses pads (§ 9). Chaque frappe reçue de la DR-101 fait clignoter le pad à l'écran.
 
 Pour enregistrer : activez ●, puis lancez la lecture (mode Pattern) et jouez ; les frappes sont
-calées sur la grille choisie dans l'éditeur de pattern. Toute la prise s'annule en une fois (↶).
+calées sur la grille choisie dans l'éditeur de pattern. Pour garder le groove exact du jeu,
+décochez « Caler la prise sur la grille » dans ☰ › Préférences : les frappes sont alors gardées
+au tick près (1/192 de ronde), comme dans Hydrogen sans quantification. Toute la prise s'annule
+en une fois (↶).
 Quand ● est armé, la lecture démarre après un **décompte** d'une mesure (un clic par temps,
 « Décompte 4, 3, 2, 1 » dans l'affichage de position) : réglable à aucun, 1 ou 2 mesures dans
 ☰ › **Préférences…**. Sans enregistrement, pas de décompte : rien ne part en trop vers

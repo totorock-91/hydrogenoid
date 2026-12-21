@@ -43,10 +43,12 @@ fun PreferencesDialog(controller: AppController, state: AppState, onDismiss: () 
                         controller::setCountInBars,
                     )
                 }
+                LabeledSwitch("Caler la prise sur la grille de l'éditeur", state.recordQuantize, controller::setRecordQuantize)
                 Text(
                     "Quand l'enregistrement ● est armé, la lecture démarre après ce décompte (un clic par temps, " +
                         "accent sur le premier), calé exactement sur la mesure. Sans enregistrement, pas de décompte : " +
-                        "rien ne s'entend en trop vers l'enregistreur multipiste.",
+                        "rien ne s'entend en trop vers l'enregistreur multipiste. Sans calage, les frappes sont " +
+                        "gardées au tick près (1/192 de ronde), avec le groove du jeu, comme Hydrogen sans quantification.",
                     fontSize = 12.sp, color = H2Colors.textDim,
                 )
                 HorizontalDivider()

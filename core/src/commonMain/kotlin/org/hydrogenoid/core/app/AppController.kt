@@ -107,6 +107,8 @@ data class AppState(
     val countInBars: Int = 1,
     /** Écran maintenu allumé pendant la lecture (Android). */
     val keepScreenOn: Boolean = true,
+    /** Prise en direct calée sur la grille de l'éditeur (sinon au tick près, comme Hydrogen sans quantification). */
+    val recordQuantize: Boolean = true,
     /** Tampon de sortie demandé en trames (0 = automatique). */
     val audioBufferFrames: Int = 0,
     /** PC : périphérique de sortie choisi ("" = celui du système). */
@@ -807,10 +809,9 @@ class AppController(
             st.selectedPattern
         }
         val pattern = st.song.patterns.getOrNull(patternIndex) ?: return
-        val step = st.resolution.ticks.coerceAtLeast(1)
+        val step = if (st.recordQuantize) st.resolution.ticks.coerceAtLeast(1) else 1
         val raw = t.tickInColumn
-        var position = ((raw / step).roundToInt() * step) % pattern.length
-        if (position < 0) position = 0
+        val position = LiveRecording.position(raw, pattern.length, step)
         val note = Note(position = position, instrumentId = inst.id, velocity = velocity.coerceIn(0.05f, 1f))
         val updated = SongEdits.putNote(pattern, note)
         val newSong = SongEdits.replacePattern(st.song, patternIndex, updated)
@@ -1231,6 +1232,12 @@ class AppController(
         _state.update { it.copy(keepScreenOn = on) }
         platform.keepScreenOn(on && _transport.value.playing)
         Log.i("app", "Écran allumé pendant la lecture : ${if (on) "oui" else "non"}")
+        saveSettings()
+    }
+
+    fun setRecordQuantize(on: Boolean) {
+        _state.update { it.copy(recordQuantize = on) }
+        Log.i("app", "Prise en direct ${if (on) "calée sur la grille" else "au tick près (sans quantification)"}")
         saveSettings()
     }
 
@@ -1720,6 +1727,7 @@ class AppController(
                 logVerbose = verbose,
                 countInBars = s["record.countIn"]?.toIntOrNull()?.coerceIn(0, 2) ?: 1,
                 keepScreenOn = s["play.keepScreenOn"] != "false",
+                recordQuantize = s["record.quantize"] != "false",
                 audioBufferFrames = s["audio.bufferFrames"]?.toIntOrNull()?.coerceAtLeast(0) ?: 0,
                 audioDevice = s["audio.device"].orEmpty(),
                 interpolation = Interpolation.entries.firstOrNull { it.name == s["audio.interpolation"] } ?: Interpolation.LINEAR,
@@ -1755,6 +1763,7 @@ class AppController(
         values["log.verbose"] = st.logVerbose.toString()
         values["record.countIn"] = st.countInBars.toString()
         values["play.keepScreenOn"] = st.keepScreenOn.toString()
+        values["record.quantize"] = st.recordQuantize.toString()
         values["audio.bufferFrames"] = st.audioBufferFrames.toString()
         values["audio.device"] = st.audioDevice
         values["audio.interpolation"] = st.interpolation.name
