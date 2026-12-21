@@ -21,8 +21,8 @@ android {
         applicationId = "org.hydrogenoid.app"
         minSdk = 24
         targetSdk = 36
-        versionCode = 10
-        versionName = "0.5.0"
+        versionCode = 11
+        versionName = "0.5.1"
 
         externalNativeBuild {
             cmake {
@@ -46,6 +46,12 @@ android {
         }
     }
 
+    lint {
+        // targetSdk 36 voulu : le passage à 37 (Android 17) attendra un essai sur le vrai téléphone.
+        disable += "OldTargetApi"
+        abortOnError = true
+    }
+
     buildTypes {
         getByName("release") {
             // R8 : code optimisé et réduit (APK deux fois plus léger), ressources inutiles retirées.
@@ -57,7 +63,7 @@ android {
     }
 
     // Kits fournis (GMRockKit, TR808EmulationKit), partagés avec l'appli PC.
-    sourceSets.getByName("main").assets.srcDir(rootProject.file("resources"))
+    sourceSets.getByName("main").assets.directories.add(rootProject.file("resources").absolutePath)
 
     buildFeatures {
         compose = true
