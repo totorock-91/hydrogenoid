@@ -608,3 +608,15 @@ au fork #21 vers `refonte-multiplateforme` :
   vers la release, ce qui reste à essayer sur le vrai matériel. La branche a 39 commits d'avance
   sur `main` de blgms, aucun de retard.
 
+---
+
+## 2026-12-21 — Deux décisions
+
+> oui et oui
+
+- Interpolation : **linéaire par défaut**, comme Hydrogen (Hermite reste au choix dans les
+  Préférences).
+- Ticket #22 : la dépendance de l'ADSR d'Hydrogen à la taille de son tampon audio n'est **pas
+  reproduite** ; la différence est signalée dans les limites connues du guide. Ticket fermé par la
+  PR #31.
+
