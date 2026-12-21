@@ -250,6 +250,31 @@ class AndroidPlatform(private val context: Context) : PlatformServices {
         deviceCallback = callback
     }
 
+    private var askedNotifications = false
+
+    override fun playbackChanged(playing: Boolean) {
+        if (playing) {
+            requestNotificationPermissionOnce()
+            // Refusé par Android si l'appli est déjà en arrière-plan (lecture lancée par un pad de la DR-101…).
+            runCatching { PlaybackService.start(context) }
+                .onFailure { Log.w("app", "Service de lecture non démarré (appli en arrière-plan ?)", it) }
+        } else {
+            runCatching { PlaybackService.stop(context) }
+        }
+    }
+
+    /** Android 13+ : la notification de lecture demande une autorisation (une fois par lancement). */
+    private fun requestNotificationPermissionOnce() {
+        if (android.os.Build.VERSION.SDK_INT < 33 || askedNotifications) return
+        askedNotifications = true
+        val act = activity ?: return
+        val permission = android.Manifest.permission.POST_NOTIFICATIONS
+        if (androidx.core.content.ContextCompat.checkSelfPermission(act, permission) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            Log.i("app", "Demande d'autorisation des notifications (notification de lecture)")
+            androidx.core.app.ActivityCompat.requestPermissions(act, arrayOf(permission), 42)
+        }
+    }
+
     override fun keepScreenOn(on: Boolean) {
         val window = activity?.window ?: return
         if (on) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)

@@ -127,9 +127,19 @@ fun PadMapDialog(controller: AppController, state: AppState, onDismiss: () -> Un
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     for (action in PadAction.entries) {
+                        if (action == PadAction.SELECT_PATTERN) continue
                         val label = if (action == PadAction.SOUND) "Son du pad (${padSoundName(state, pad)})" else action.label
                         ClickableRow(label, selected = map.actions[pad] == action) {
                             controller.setPadAction(pad, action)
+                            menuPad = null
+                        }
+                    }
+                    HorizontalDivider()
+                    Text("Jouer un pattern (en fin de mesure, comme dans Hydrogen)", fontSize = 12.sp, color = H2Colors.textDim)
+                    for ((index, pattern) in state.song.patterns.withIndex()) {
+                        val chosen = map.actions[pad] == PadAction.SELECT_PATTERN && map.patterns[pad] == index
+                        ClickableRow("▸ ${pattern.name}", selected = chosen) {
+                            controller.setPadPattern(pad, index)
                             menuPad = null
                         }
                     }
@@ -149,6 +159,14 @@ fun PadMapDialog(controller: AppController, state: AppState, onDismiss: () -> Un
 
 private fun padSoundName(state: AppState, pad: Int): String =
     state.song.instruments.getOrNull(state.padPage * PadMap.PAD_COUNT + pad)?.name ?: "aucun"
+
+/** Libellé court de l'action d'un pad (« ▸ Couplet » pour un pattern). */
+fun padActionLabel(state: AppState, pad: Int): String {
+    val map = state.padMap
+    val action = map.actions[pad]
+    if (action != PadAction.SELECT_PATTERN) return action.short
+    return "▸ " + (state.song.patterns.getOrNull(map.patterns[pad])?.name ?: "?")
+}
 
 /** Grille 4×4 à l'image de la DR-101 (pad 1 en bas à gauche). */
 @Composable
@@ -194,7 +212,7 @@ private fun PadGrid(state: AppState, flash: PadFlash?, learnPad: Int?, onClick: 
                                 fontSize = 9.sp, lineHeight = 11.sp, color = textColor, maxLines = 1,
                             )
                             Text(
-                                if (action != PadAction.SOUND) action.short else padSoundName(state, pad),
+                                if (action != PadAction.SOUND) padActionLabel(state, pad) else padSoundName(state, pad),
                                 fontSize = 9.sp, lineHeight = 11.sp, color = textColor, maxLines = 1, overflow = TextOverflow.Ellipsis,
                                 textAlign = TextAlign.Center,
                             )

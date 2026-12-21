@@ -34,6 +34,7 @@ struct TransportInfo {
     float bpm = 120.0f;
     int cycleLength = kTicksPerBar44;
     bool clockLocked = false;     // following an external MIDI clock
+    int countInBeats = 0;         // beats left in the count-in (0 = none)
 };
 
 struct MidiConfig {
@@ -81,7 +82,9 @@ public:
     void collectGarbage();
 
     // ---- Transport ----------------------------------------------------------
-    void play();
+    // countInBars > 0: that many bars of metronome clicks first (accent on each
+    // bar), then the transport starts exactly at the end of the count-in.
+    void play(int countInBars = 0);
     void stop(bool rewind = true);
     void locate(long long tick);
     void setMode(PlaybackMode mode);
@@ -91,6 +94,8 @@ public:
     // current cycle while playing (like Hydrogen), immediately otherwise.
     void setPatternSelection(const std::vector<int>& patterns, bool immediate);
     void setMetronome(bool enabled, float volume);
+    // Interpolation of transposed or resampled notes (applies to the notes started next).
+    void setInterpolation(Interpolation mode);
     void setGroove(float swing, float humanizeTime, float humanizeVelocity);
 
     // ---- Mixer --------------------------------------------------------------
@@ -128,7 +133,7 @@ public:
 private:
     enum class CommandType : uint8_t {
         Play, Stop, Locate, SetMode, SetBpm, SetLoop, SetSelection, SetMetronome, SetGroove,
-        SetMix, SetCompressor, SetReverb, SetParams, SetMaster, Trigger, SetMidiConfig,
+        SetMix, SetCompressor, SetReverb, SetParams, SetMaster, Trigger, SetMidiConfig, SetInterpolation,
     };
     struct Command {
         CommandType type = CommandType::Play;
@@ -172,7 +177,7 @@ private:
     void scheduleNotes(int frames);
     void queueNotesAtTick(long long absTick);
     void queuePatternNotes(const SongPattern& pattern, int localTick, long long absTick,
-                           long long baseFrame);
+                           long long baseFrame, float velocityFactor = 1.0f);
     void insertPending(const PendingNote& n);
     void startDueNotes(int frames);
     void startNote(const PendingNote& n, int offset);
@@ -187,6 +192,8 @@ private:
     double ticksToColumnEnd(double tick) const;   // song mode with timeline
     bool timelineActive() const;
     void stopTransportInternal(bool rewind);
+    void startCountIn(int bars);
+    void beginPlayback();
     void ensureReverb(int instrument);   // non real-time side
 
     const int sampleRate_;
@@ -225,10 +232,12 @@ private:
         PlaybackMode mode = PlaybackMode::Pattern;
         std::vector<int> selection;
         float metronomeVolume = 0.5f;
+        Interpolation interpolation = Interpolation::Linear;
     } shadow_;
 
     // ---- Audio thread state ----
     InstrumentParams params_[kMaxInstruments];
+    Interpolation interpolation_ = Interpolation::Linear;
     MixParams mix_[kMaxInstruments];
     CompressorParams compParams_[kMaxInstruments];
     ReverbParams revParams_[kMaxInstruments];
@@ -298,6 +307,10 @@ private:
     bool clockContinuePending_ = false;
     bool clockLocked_ = false;
 
+    // Count-in before playback.
+    long long countInFramesLeft_ = 0;
+    double countInBeatFrames_ = 1.0;
+
     Random random_;
 
     // Shared with the UI.
@@ -309,6 +322,7 @@ private:
     std::atomic<float> uiBpm_{120.0f};
     std::atomic<int> uiCycleLength_{kTicksPerBar44};
     std::atomic<bool> uiClockLocked_{false};
+    std::atomic<int> uiCountInBeats_{0};
     AtomicFloat peakL_[kMaxInstruments];
     AtomicFloat peakR_[kMaxInstruments];
     AtomicFloat uiGr_[kMaxInstruments];

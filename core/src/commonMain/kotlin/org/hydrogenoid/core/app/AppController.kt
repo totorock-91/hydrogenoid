@@ -12,6 +12,8 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.hydrogenoid.core.engine.AudioEngine
+import org.hydrogenoid.core.engine.AudioInfo
+import org.hydrogenoid.core.engine.Interpolation
 import org.hydrogenoid.core.engine.EngineStats
 import org.hydrogenoid.core.engine.ExportFormat
 import org.hydrogenoid.core.engine.MeterFrame
@@ -83,7 +85,6 @@ data class AppState(
     val midiInputs: List<MidiDeviceInfo> = emptyList(),
     val midiConnected: String? = null,
     val midiLearn: Boolean = false,
-    val lastMidiNote: Int? = null,
     val exportSettings: ExportSettings = ExportSettings(),
     /** Connexion automatique de la DR-101 (ou d'une autre entrée MIDI) dès son branchement. */
     val midiAutoConnect: Boolean = true,
@@ -95,7 +96,25 @@ data class AppState(
     val onlineKits: OnlineKitIndex? = null,
     val onlineKitsLoading: Boolean = false,
     val onlineKitsError: String? = null,
+    /** Patterns et chansons partagés par les utilisateurs d'Hydrogen. */
+    val onlineLibrary: OnlineLibrary? = null,
+    val onlineLibraryLoading: Boolean = false,
+    val onlineLibraryError: String? = null,
+    /** Adresse du pattern ou de la chanson en cours de téléchargement. */
+    val onlineLibraryDownloading: String? = null,
     val logVerbose: Boolean = false,
+    /** Mesures de décompte avant la lecture quand l'enregistrement est armé (0 à 2). */
+    val countInBars: Int = 1,
+    /** Écran maintenu allumé pendant la lecture (Android). */
+    val keepScreenOn: Boolean = true,
+    /** Tampon de sortie demandé en trames (0 = automatique). */
+    val audioBufferFrames: Int = 0,
+    /** PC : périphérique de sortie choisi ("" = celui du système). */
+    val audioDevice: String = "",
+    /** PC : périphériques de sortie disponibles. */
+    val outputDevices: List<String> = emptyList(),
+    /** Interpolation des notes transposées ou rééchantillonnées (linéaire : comme Hydrogen). */
+    val interpolation: Interpolation = Interpolation.LINEAR,
 ) {
     val pattern: Pattern? get() = song.patterns.getOrNull(selectedPattern)
     val instrument: Instrument? get() = song.instruments.getOrNull(selectedInstrument)
@@ -119,7 +138,12 @@ class AppController(
     private val onlineKitService: OnlineKitService? = null,
     /** Journal de session de la plate-forme (écran « Journal »), ou null. */
     val logStore: SessionLogStore? = null,
+    /** Patterns et chansons en ligne (par défaut : le même service que les kits). */
+    private val onlineLibraryService: OnlineLibraryService? = onlineKitService as? OnlineLibraryService,
 ) {
+    /** Écritures des réglages une par une, dans l'ordre. */
+    private val settingsIo = io.limitedParallelism(1)
+
     private val _state = MutableStateFlow(AppState())
     val state: StateFlow<AppState> = _state.asStateFlow()
 
@@ -148,6 +172,12 @@ class AppController(
     private val _midiMonitor = MutableStateFlow(MidiMonitorState())
     /** Moniteur MIDI (messages reçus, horloge), rafraîchi quatre fois par seconde. */
     val midiMonitor: StateFlow<MidiMonitorState> = _midiMonitor.asStateFlow()
+    private val _audioInfo = MutableStateFlow<AudioInfo?>(null)
+    /** Sortie audio : tampons et latence estimée (rafraîchi toutes les 2 s). */
+    val audioInfo: StateFlow<AudioInfo?> = _audioInfo.asStateFlow()
+    private val _audioXruns = MutableStateFlow(-1L)
+    /** Décrochages de la sortie audio depuis le lancement (-1 si inconnu). */
+    val audioXruns: StateFlow<Long> = _audioXruns.asStateFlow()
     private val _padFlash = MutableStateFlow<PadFlash?>(null)
     /** Dernière frappe reçue du contrôleur, pour faire clignoter le pad à l'écran. */
     val padFlash: StateFlow<PadFlash?> = _padFlash.asStateFlow()
@@ -169,7 +199,12 @@ class AppController(
         clock = nowMs
         val settings = runCatching { storage.loadSettings() }.getOrDefault(emptyMap())
         applySettings(settings)
+        engine.setInterpolation(_state.value.interpolation)
+        // Réglages de la sortie appliqués avant son ouverture.
+        _state.value.audioBufferFrames.takeIf { it > 0 }?.let { engine.setBufferFrames(it) }
+        _state.value.audioDevice.takeIf { it.isNotEmpty() }?.let { engine.setOutputDevice(it) }
         val ok = engine.start()
+        refreshAudioInfo()
         _state.update { it.copy(audioOk = ok, audioDescription = engine.description()) }
         drainEngineLog()
         if (ok) {
@@ -214,7 +249,8 @@ class AppController(
                 _transport.value = t
                 if (t.playing != lastPlaying) {
                     lastPlaying = t.playing
-                    platform.keepScreenOn(t.playing)
+                    platform.keepScreenOn(t.playing && _state.value.keepScreenOn)
+                    platform.playbackChanged(t.playing)
                 }
                 if (metersEnabled && counter % 2 == 0) {
                     _meters.value = engine.meters(song.instruments.size)
@@ -230,6 +266,7 @@ class AppController(
 
     fun dispose() {
         pollJob?.cancel()
+        platform.playbackChanged(false)
         autosaveNow()
         platform.closeMidiInputs()
         engine.stop()
@@ -270,8 +307,16 @@ class AppController(
     }
 
     /** Signale dans le journal les problèmes que le fil audio ne peut pas raconter lui-même. */
+    private fun refreshAudioInfo() {
+        val info = runCatching { engine.audioInfo() }.getOrNull()
+            ?.let { it.copy(latencyMs = (it.latencyMs * 2).roundToInt() / 2.0) }   // au demi-milliseconde : pas de rafraîchissement inutile
+        if (info != _audioInfo.value) _audioInfo.value = info
+    }
+
     private fun checkEngineStats() {
+        refreshAudioInfo()
         val now = runCatching { engine.stats() }.getOrNull() ?: return
+        if (now.xruns != _audioXruns.value) _audioXruns.value = now.xruns
         val before = lastStats
         lastStats = now
         if (before == null) return
@@ -307,7 +352,11 @@ class AppController(
 
     // ================================================================= chanson / sync
 
+    /** Change à chaque chanson chargée (nouvelle, ouverte) ; fil principal seulement. */
+    private var songGeneration = 0
+
     private suspend fun setSong(song: Song, path: String?, modified: Boolean) {
+        songGeneration++
         undoStack.clear()
         redoStack.clear()
         val selected = 0
@@ -352,7 +401,14 @@ class AppController(
             Log.i("kit", "Échantillons chargés : ${r.loadedLayers} couches, ${r.missingSamples.size} manquantes")
             if (r.missingSamples.isNotEmpty()) {
                 Log.w("kit", "Échantillons introuvables : ${r.missingSamples.take(12).joinToString(" ; ")}${if (r.missingSamples.size > 12) " ; …" else ""}")
-                message("${r.missingSamples.size} échantillon(s) introuvable(s) — kit « ${s.instruments.firstOrNull()?.drumkitName ?: "?"} » non installé ?")
+                val kitName = s.instruments.firstOrNull()?.drumkitName ?: "?"
+                val online = _state.value.onlineKits?.kits?.firstOrNull {
+                    it.name.equals(kitName, ignoreCase = true) || it.folderName.equals(kitName, ignoreCase = true)
+                }
+                message(
+                    "${r.missingSamples.size} échantillon(s) introuvable(s) — kit « $kitName » non installé ?" +
+                        if (online != null) " Il est disponible dans Kit › Kits en ligne." else "",
+                )
             }
         }.onFailure {
             Log.e("kit", "Erreur de chargement des échantillons", it)
@@ -451,9 +507,16 @@ class AppController(
             Log.i("transport", "Pause")
             engine.stopTransport(rewind = false)
         } else {
-            Log.i("transport", "Lecture (${if (song.mode == PlaybackMode.SONG) "chanson" else "pattern « ${_state.value.pattern?.name} »"}, ${formatBpmLog(song.bpm)} BPM)")
+            // Décompte seulement pour une prise (enregistrement armé) : à l'écoute ou vers
+            // l'enregistreur, les clics ne doivent pas s'entendre.
+            val countIn = if (_state.value.recording) _state.value.countInBars else 0
+            Log.i(
+                "transport",
+                "Lecture (${if (song.mode == PlaybackMode.SONG) "chanson" else "pattern « ${_state.value.pattern?.name} »"}, " +
+                    "${formatBpmLog(song.bpm)} BPM${if (countIn > 0) ", décompte de $countIn mesure(s)" else ""})",
+            )
             syncSelection(immediate = true)
-            engine.play()
+            engine.play(countIn)
         }
     }
 
@@ -773,7 +836,7 @@ class AppController(
         val st = _state.value
         val action = if (st.padMap.enabled) st.padMap.actions.getOrNull(pad) else null
         if (action != null && action != PadAction.SOUND) {
-            runPadAction(action)
+            runPadAction(action, pad)
             return
         }
         val index = st.padPage * PadMap.PAD_COUNT + pad
@@ -853,7 +916,6 @@ class AppController(
         } else {
             Log.d("midi") { text }
         }
-        _state.update { it.copy(lastMidiNote = note) }
         if (st.midiLearn) {
             val index = st.selectedInstrument
             updateInstrument(index, key = null) { it.copy(midiOutNote = note) }
@@ -863,7 +925,7 @@ class AppController(
         }
         when (target) {
             is MidiTarget.Sound -> recordHit(target.instrument, velocity / 127f)
-            is MidiTarget.Action -> runPadAction(target.action)
+            is MidiTarget.Action -> runPadAction(target.action, target.pad)
             MidiTarget.Unmapped -> {}
         }
     }
@@ -877,9 +939,9 @@ class AppController(
     }
 
     /** Action d'un pad du contrôleur ou de l'écran (pilotage de l'appli depuis la DR-101). */
-    fun runPadAction(action: PadAction) {
+    fun runPadAction(action: PadAction, pad: Int = -1) {
         val st = _state.value
-        Log.i("midi", "Action de pad : ${action.label}")
+        Log.i("midi", "Action de pad : ${action.label}${if (pad >= 0) " (pad ${pad + 1})" else ""}")
         when (action) {
             PadAction.SOUND -> {}
             PadAction.PLAY_PAUSE -> togglePlay()
@@ -891,6 +953,18 @@ class AppController(
             }
             PadAction.TAP_TEMPO -> tapTempo()
             PadAction.METRONOME -> toggleMetronome()
+            PadAction.SELECT_PATTERN -> {
+                val index = st.padMap.patterns.getOrNull(pad) ?: -1
+                if (index !in st.song.patterns.indices) {
+                    message("Aucun pattern associé à ce pad (Pads de la DR-101).")
+                } else {
+                    // Comme « select and play pattern » d'Hydrogen : en lecture, le changement
+                    // se fait à la fin du pattern en cours ; à l'arrêt, la lecture démarre.
+                    if (st.song.mode != PlaybackMode.PATTERN) setMode(PlaybackMode.PATTERN)
+                    selectPattern(index)
+                    if (!_transport.value.playing) togglePlay()
+                }
+            }
             PadAction.NEXT_PATTERN, PadAction.PREVIOUS_PATTERN -> {
                 val count = st.song.patterns.size
                 if (count > 0) {
@@ -978,6 +1052,15 @@ class AppController(
     fun setPadMapEnabled(enabled: Boolean) {
         _state.update { it.copy(padMap = it.padMap.copy(enabled = enabled && it.padMap.learnedCount > 0)) }
         Log.i("midi", if (_state.value.padMap.enabled) "Carte des pads apprise activée" else "Pads joués par la note MIDI des instruments")
+        rebuildMidiRouting()
+        saveSettings()
+    }
+
+    /** Le pad [pad] joue le pattern [pattern] (action « Jouer un pattern choisi »). */
+    fun setPadPattern(pad: Int, pattern: Int) {
+        if (pad !in 0 until PadMap.PAD_COUNT || pattern !in song.patterns.indices) return
+        _state.update { it.copy(padMap = it.padMap.withPattern(pad, pattern)) }
+        Log.i("midi", "Pad ${pad + 1} : joue le pattern « ${song.patterns[pattern].name} »")
         rebuildMidiRouting()
         saveSettings()
     }
@@ -1107,6 +1190,53 @@ class AppController(
                     "${if (settings.clockSync) "suivie" else "ignorée"}, start/stop ${if (settings.transportFollow) "suivis" else "ignorés"}",
             )
         }
+        saveSettings()
+    }
+
+    /** Tampon de sortie (0 = automatique) : petit = pads plus réactifs, trop petit = craquements. */
+    fun setAudioBufferFrames(frames: Int) {
+        val ok = engine.setBufferFrames(frames.coerceAtLeast(0))
+        _state.update { it.copy(audioBufferFrames = frames.coerceAtLeast(0), audioDescription = engine.description()) }
+        drainEngineLog()
+        refreshAudioInfo()
+        Log.i("audio", "Tampon demandé : ${if (frames > 0) "$frames trames" else "automatique"}${if (ok) "" else " (refusé par la sortie audio)"}")
+        if (!ok) message("La sortie audio a refusé ce tampon.")
+        saveSettings()
+    }
+
+    /** PC : sortie audio choisie par son nom ("" = celle du système). */
+    fun setAudioOutputDevice(name: String) {
+        val ok = engine.setOutputDevice(name)
+        _state.update { it.copy(audioDevice = name, audioDescription = engine.description(), audioOk = engine.isRunning || ok) }
+        drainEngineLog()
+        refreshAudioInfo()
+        Log.i("audio", "Sortie choisie : ${name.ifEmpty { "celle du système" }}${if (ok) "" else " (ouverture impossible)"}")
+        if (!ok) message("Impossible d'ouvrir la sortie « $name ».")
+        saveSettings()
+    }
+
+    fun setInterpolation(mode: Interpolation) {
+        engine.setInterpolation(mode)
+        _state.update { it.copy(interpolation = mode) }
+        Log.i("audio", "Interpolation : ${mode.label}")
+        saveSettings()
+    }
+
+    fun refreshOutputDevices() {
+        val list = runCatching { engine.outputDevices() }.getOrDefault(emptyList())
+        _state.update { it.copy(outputDevices = list) }
+    }
+
+    fun setKeepScreenOn(on: Boolean) {
+        _state.update { it.copy(keepScreenOn = on) }
+        platform.keepScreenOn(on && _transport.value.playing)
+        Log.i("app", "Écran allumé pendant la lecture : ${if (on) "oui" else "non"}")
+        saveSettings()
+    }
+
+    fun setCountInBars(bars: Int) {
+        _state.update { it.copy(countInBars = bars.coerceIn(0, 2)) }
+        Log.i("transport", "Décompte avant l'enregistrement : ${_state.value.countInBars} mesure(s)")
         saveSettings()
     }
 
@@ -1245,17 +1375,25 @@ class AppController(
         return if (dir.isNotEmpty() && f.startsWith("$dir/")) f.removePrefix("$dir/") else layer.filename
     }
 
-    /** Enregistre dans le fichier courant (ou dans les chansons de l'application). */
-    fun saveSong() {
+    /**
+     * Enregistre dans le fichier courant (ou dans les chansons de l'application) ;
+     * [onSaved] est appelé ensuite, seulement si l'enregistrement a réussi.
+     */
+    fun saveSong(onSaved: (() -> Unit)? = null) {
         val st = _state.value
         val path = st.songPath ?: storage.join(storage.songsDir, safeFileName(st.song.name) + ".h2song")
+        val generation = songGeneration
         scope.launch {
             val ok = withContext(io) { runCatching { storage.writeText(path, songXml(st.song)) } }
             ok.onSuccess {
-                _state.update { it.copy(songPath = path, modified = false) }
+                // Autre chanson chargée pendant l'écriture : son chemin et son état ne sont pas touchés.
+                if (generation == songGeneration) {
+                    _state.update { it.copy(songPath = path, modified = it.song !== st.song) }
+                }
                 Log.i("fichier", "Chanson enregistrée : $path")
                 message("Chanson enregistrée : ${storage.fileName(path)}")
                 saveSettings()
+                onSaved?.invoke()
             }.onFailure {
                 Log.e("fichier", "Échec de l'enregistrement de $path", it)
                 message("Échec de l'enregistrement : ${it.message}")
@@ -1313,7 +1451,12 @@ class AppController(
                     s.copy(patterns = s.patterns + p)
                 }
                 selectPattern(newIndex)
-                message("Pattern « ${file.pattern.name} » importé.")
+                val currentKit = song.instruments.firstOrNull()?.drumkitName.orEmpty()
+                val kitHint = if (file.drumkitName.isNotBlank() && !KitNames.same(file.drumkitName, currentKit)) {
+                    " Prévu pour le kit « ${file.drumkitName} » : notes placées par numéro d'instrument, comme dans Hydrogen."
+                } else ""
+                if (kitHint.isNotEmpty()) Log.i("fichier", "Pattern prévu pour « ${file.drumkitName} », kit actuel « $currentKit »")
+                message("Pattern « ${file.pattern.name} » importé.$kitHint")
             }.onFailure { message("Pattern illisible : ${it.message}") }
         }
     }
@@ -1417,6 +1560,54 @@ class AppController(
         }
     }
 
+    val onlineLibraryAvailable: Boolean get() = onlineLibraryService != null
+
+    /** Liste des patterns et chansons partagés : celle en cache tout de suite, puis la liste à jour. */
+    fun loadOnlineLibrary(refresh: Boolean = true) {
+        val service = onlineLibraryService ?: return
+        scope.launch {
+            if (_state.value.onlineLibrary == null) {
+                val cached = withContext(io) { runCatching { service.cachedLibrary() }.getOrNull() }
+                if (cached != null) _state.update { it.copy(onlineLibrary = cached) }
+            }
+            if (!refresh || _state.value.onlineLibraryLoading) return@launch
+            _state.update { it.copy(onlineLibraryLoading = true, onlineLibraryError = null) }
+            val result = withContext(io) { runCatching { service.fetchLibrary() } }
+            result.onSuccess { lib -> _state.update { it.copy(onlineLibrary = lib, onlineLibraryLoading = false) } }
+                .onFailure { e ->
+                    _state.update { it.copy(onlineLibraryLoading = false, onlineLibraryError = e.message ?: e.toString()) }
+                }
+        }
+    }
+
+    /** Ajoute un pattern partagé à la chanson (notes associées par numéro d'instrument, comme dans Hydrogen). */
+    fun importOnlinePattern(item: OnlineLibraryItem) = downloadOnlineItem(item) { bytes ->
+        importPattern(BytesSource(item.fileName, bytes))
+    }
+
+    /** Ouvre une chanson partagée (copie gardée dans les chansons de l'appli). */
+    fun openOnlineSong(item: OnlineLibraryItem) = downloadOnlineItem(item) { bytes ->
+        openSong(BytesSource(item.fileName, bytes))
+    }
+
+    private fun downloadOnlineItem(item: OnlineLibraryItem, then: (ByteArray) -> Unit) {
+        val service = onlineLibraryService ?: return
+        if (_state.value.onlineLibraryDownloading != null) return
+        _state.update { it.copy(onlineLibraryDownloading = item.url) }
+        scope.launch {
+            val result = withContext(io) { runCatching { service.downloadItem(item) } }
+            _state.update { it.copy(onlineLibraryDownloading = null) }
+            result.onSuccess(then).onFailure { e ->
+                Log.w("patterns-en-ligne", "Échec du téléchargement de « ${item.name} » (${item.url})", e)
+                message("Téléchargement de « ${item.name} » impossible : ${e.message}")
+            }
+        }
+    }
+
+    private class BytesSource(override val displayName: String, private val bytes: ByteArray) : ImportSource {
+        override fun readBytes(): ByteArray = bytes
+    }
+
     /** Télécharge, vérifie et installe un kit publié sur hydrogen-music.org ; [loadAfter] le charge ensuite. */
     fun installOnlineKit(kit: OnlineKit, loadAfter: Boolean = false) {
         val service = onlineKitService ?: return
@@ -1518,7 +1709,7 @@ class AppController(
             includeMetronome = s["export.metronome"] == "true",
         )
         val resolution = runCatching { GridResolution.valueOf(s["ui.resolution"] ?: "") }.getOrDefault(GridResolution.SIXTEENTH)
-        val padMap = PadMap.parse(s["pads.notes"], s["pads.actions"], s["pads.enabled"])
+        val padMap = PadMap.parse(s["pads.notes"], s["pads.actions"], s["pads.enabled"], s["pads.patterns"])
         rememberedMidiName = s["midi.deviceName"].orEmpty()
         val verbose = s["log.verbose"] == "true"
         logStore?.verbose = verbose
@@ -1527,6 +1718,11 @@ class AppController(
                 midiSettings = midi, exportSettings = export, resolution = resolution, metronomeOn = s["metronome.on"] == "true",
                 midiAutoConnect = s["midi.auto"] != "false", padMap = padMap, padPage = s["pads.page"]?.toIntOrNull()?.coerceAtLeast(0) ?: 0,
                 logVerbose = verbose,
+                countInBars = s["record.countIn"]?.toIntOrNull()?.coerceIn(0, 2) ?: 1,
+                keepScreenOn = s["play.keepScreenOn"] != "false",
+                audioBufferFrames = s["audio.bufferFrames"]?.toIntOrNull()?.coerceAtLeast(0) ?: 0,
+                audioDevice = s["audio.device"].orEmpty(),
+                interpolation = Interpolation.entries.firstOrNull { it.name == s["audio.interpolation"] } ?: Interpolation.LINEAR,
             )
         }
         engine.setMidiSettings(midi)
@@ -1554,10 +1750,17 @@ class AppController(
         values["pads.notes"] = st.padMap.serializeNotes()
         values["pads.actions"] = st.padMap.serializeActions()
         values["pads.enabled"] = st.padMap.enabled.toString()
+        values["pads.patterns"] = st.padMap.serializePatterns()
         values["pads.page"] = st.padPage.toString()
         values["log.verbose"] = st.logVerbose.toString()
+        values["record.countIn"] = st.countInBars.toString()
+        values["play.keepScreenOn"] = st.keepScreenOn.toString()
+        values["audio.bufferFrames"] = st.audioBufferFrames.toString()
+        values["audio.device"] = st.audioDevice
+        values["audio.interpolation"] = st.interpolation.name
         values.putAll(extra)
-        scope.launch(io) { runCatching { storage.saveSettings(values) } }
+        // Écritures dans l'ordre des changements : la dernière valeur gagne toujours.
+        scope.launch(settingsIo) { runCatching { storage.saveSettings(values) } }
     }
 
     private fun scheduleAutosave() {

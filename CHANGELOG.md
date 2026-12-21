@@ -7,7 +7,96 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), num
 
 ## [Non publié]
 
-Rien pour l'instant.
+### Modifié
+
+- **Deux fois moins de mémoire pour les kits** : les échantillons 16 bits (WAV, AIFF, FLAC)
+  restent en 16 bits en mémoire et sont convertis pendant la lecture (GMRockKit : 10,5 Mo au lieu
+  de 20,9 Mo). Le son est identique à l'octet près (vérifié sur les démos d'Hydrogen).
+- **APK plus léger** : code optimisé et réduit par R8 (code : 25 Mo → 2,5 Mo ; APK : 26,9 Mo →
+  18,8 Mo), démarrage plus rapide. Le reste de l'APK est le kit GMRockKit et le moteur natif.
+- **Plus de pics de CPU dans les fins de réverb** : les nombres « dénormaux » sont remis à zéro
+  pendant le rendu (x86 et ARM), en temps réel comme à l'export.
+- **Interface plus fluide en jouant de la DR-101** : une note reçue ne redessine plus toute
+  l'interface.
+- Écrans étroits (moins de 380 dp) : barre de tempo compacte et boucle en icône, rien n'est coupé.
+- Journal (Android) : les alertes mémoire distinguent la mémoire faible pendant l'utilisation de
+  la simple mise en arrière-plan.
+- Moteur natif : version 8 (décompte, latence, sortie audio, automation de vélocité, interpolation).
+- **Interpolation comme Hydrogen** : les notes transposées et les échantillons rééchantillonnés
+  (44,1 kHz joués à 48 kHz, courant sur téléphone) utilisent par défaut l'interpolation linéaire
+  d'Hydrogen (avant : Hermite). Les cinq modes d'Hydrogen sont au choix dans les Préférences,
+  formules identiques. Sur le test `test_adsr` d'Hydrogen à 48 kHz, le début passe de 23 305 à
+  98 échantillons hors ±1.
+- **Robustesse** : nouveau programme de test du moteur (`h2engine_robustness`) qui envoie des
+  milliers de fichiers WAV, FLAC et Ogg abîmés aux décodeurs, puis bombarde le moteur de commandes
+  depuis un autre fil pendant le rendu audio. En CI : sous AddressSanitizer + UBSan (3 000
+  fichiers par décodeur) et ThreadSanitizer, sans aucune erreur ni accès concurrent. Côté Kotlin,
+  2 700 fichiers abîmés (.h2song, .h2pattern, drumkit.xml, MIDI, index en ligne) sont lus ou
+  refusés proprement, sans blocage. Les décodeurs tiers sont compilés avec `-fwrapv` (débordement
+  d'entier sur un FLAC abîmé, trouvé par UBSan).
+- **Fin des exports comme dans Hydrogen** : sans réverb, le fichier s'arrête au même endroit que
+  l'export d'Hydrogen (plus rien ne sonne, ou 200 trames de silence complet), la traîne réglée
+  servant de maximum ; avec une réverb, celle-ci s'éteint entièrement comme avant.
+- Ligne de commande : `--render` utilise le mode chanson comme l'export d'Hydrogen (`--mode
+  pattern` pour le pattern sélectionné).
+- Export MIDI : vélocité tronquée comme dans Hydrogen (127 × vélocité), au lieu d'arrondie.
+- Chanson manquant d'échantillons : si son kit est dans les kits en ligne, le message l'indique.
+- CI : actions GitHub à jour ; l'APK release (R8) est installé et lancé dans un **émulateur
+  Android 13** à écran de Redmi (393 dp) à chaque push : démarrage, 2 000 frappes aléatoires en
+  quatre séries, journal et captures d'écran en artefacts. Premier lancement réel de l'appli sous
+  Android : démarrage, moteur, sortie AAudio et kits fonctionnent.
+
+### Ajouté
+
+- **Décompte avant une prise** : quand l'enregistrement ● est armé, la lecture démarre après
+  1 mesure de clics (aucun, 1 ou 2 au choix dans ☰ › Préférences), calée à l'échantillon près sur
+  la mesure qui va jouer (signature comprise) ; « Décompte 4, 3, 2, 1 » dans l'affichage de
+  position. Sans enregistrement, pas de décompte.
+- Écran **Préférences** (réglages de l'appli, hors chanson).
+- **Android : lecture écran éteint et en arrière-plan** : service de premier plan avec la
+  notification « Hydrogenoid — lecture » (bouton Arrêter) et verrou de veille partiel pendant la
+  lecture, pour que MIUI ne coupe pas une prise ; « Garder l'écran allumé pendant la lecture »
+  devient un réglage (Préférences). Touches média (casque Bluetooth, clavier) : lecture/pause, arrêt.
+- **DR-101 : jouer un pattern précis depuis un pad** (action « Jouer un pattern choisi ») : le
+  pattern démarre à la fin de celui en cours, la lecture se lance si elle était arrêtée, comme
+  l'action « select and play pattern » d'Hydrogen ; idéal pour arranger un morceau en direct.
+- **Automation de vélocité du mode chanson** jouée, exportée en WAV et en MIDI, comme dans
+  Hydrogen 1.2 (courbe par colonne, interpolation linéaire, vélocité bornée). Le test fonctionnel
+  d'Hydrogen passe à l'identique : même nombre de trames et chaque échantillon à ±1 de son rendu
+  de référence (critère d'Hydrogen) ; vélocités MIDI identiques (Hydrogen écrit 129, octet
+  invalide : borné à 127).
+- **Patterns et chansons en ligne** (☰) : la bibliothèque partagée des utilisateurs d'Hydrogen
+  (283 patterns, 26 chansons, index du projet Hydrogen sur GitHub). Recherche, patterns du kit
+  de la chanson en tête, « Ajouter » (pattern) ou « Ouvrir » (chanson) ; taille et empreinte
+  SHA-256 vérifiées, liste gardée en cache. Vérifié sur le vrai dépôt : les 309 fichiers se
+  téléchargent avec la bonne empreinte et sont lus sans erreur.
+- **Confirmation avant de remplacer une chanson modifiée** (nouvelle chanson, ouverture) :
+  Enregistrer / Ne pas enregistrer / Annuler ; rien n'est remplacé si l'enregistrement échoue.
+- **Latence et sortie audio** (Préférences) : latence de sortie estimée, décrochages depuis le
+  lancement, choix du tampon (Android : multiples de la rafale matérielle, appliqué en direct ;
+  PC : la sortie est rouverte) et, sur PC, du périphérique de sortie (carte son USB, HDMI… ; repli
+  sur la sortie du système si elle a disparu). Réglages conservés d'un lancement à l'autre.
+- Feuille de route (`docs/feuille-de-route.md`) et tickets sur le dépôt
+  [totorock-91/hydrogenoid](https://github.com/totorock-91/hydrogenoid/issues).
+
+### Corrigé
+
+- **Métronome et limiteur** : le clic (décompte compris) était ajouté après le limiteur du
+  maître ; sur un passage fort, la sortie montait à 1,37 et écrêtait la sortie analogique, donc
+  la prise sur l'enregistreur. Le clic passe maintenant avant le limiteur.
+- Lecteur MIDI : un fichier abîmé avec une longueur de bloc géante faisait lire hors du fichier
+  (erreur « index hors limites ») ; il est maintenant refusé proprement.
+
+- **Réglages perdus** : deux réglages changés coup sur coup lançaient deux écritures dans le même
+  fichier temporaire, et la seconde pouvait effacer le fichier de réglages (même risque pour la
+  sauvegarde automatique). Les écritures d'un fichier passent maintenant une par une, dans
+  l'ordre, par un temporaire unique ; test de 200 écritures simultanées.
+- Patterns au format d'Hydrogen 0.9 à 1.1 (`<pattern_for_drumkit>`, celui de la plupart des
+  patterns partagés) : le nom du kit prévu est maintenant lu.
+- Enregistrer puis charger une autre chanson pendant l'écriture ne rattache plus la nouvelle
+  chanson au fichier de l'ancienne.
+- Kits en ligne hors connexion : message « pas de connexion Internet, ou serveur introuvable »
+  sans le texte technique en anglais.
 
 ## [0.4.0] - 2026-12-20
 

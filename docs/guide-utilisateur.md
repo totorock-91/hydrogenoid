@@ -45,7 +45,7 @@ Décompressez `Hydrogenoid-0.4.0-windows-x64.zip`, puis double-cliquez sur
 
 | Bouton | Rôle |
 |---|---|
-| ☰ | Menu : nouvelle chanson, ouvrir, enregistrer, exports (WAV, .h2song, MIDI), imports, MIDI et DR-101, pads de la DR-101, kits en ligne, journal de session |
+| ☰ | Menu : nouvelle chanson, ouvrir, enregistrer, exports (WAV, .h2song, MIDI), imports, MIDI et DR-101, pads de la DR-101, kits en ligne, patterns et chansons en ligne, journal de session, préférences |
 | ■ | Arrêt et retour au début |
 | ▶ / ❚❚ | Lecture / pause |
 | ● | Enregistrement en direct (pads, contrôleur MIDI) |
@@ -105,8 +105,19 @@ plus de 16 instruments (GMRockKit en a 18), les boutons **1–16 / 17–18** cha
 DR-101 joue la page affichée. Le bouton **DR-101** (vert quand elle est branchée) ouvre le
 réglage de ses pads (§ 9). Chaque frappe reçue de la DR-101 fait clignoter le pad à l'écran.
 
-Pour enregistrer : mettez en lecture (mode Pattern), activez ● puis jouez ; les frappes sont
+Pour enregistrer : activez ●, puis lancez la lecture (mode Pattern) et jouez ; les frappes sont
 calées sur la grille choisie dans l'éditeur de pattern. Toute la prise s'annule en une fois (↶).
+Quand ● est armé, la lecture démarre après un **décompte** d'une mesure (un clic par temps,
+« Décompte 4, 3, 2, 1 » dans l'affichage de position) : réglable à aucun, 1 ou 2 mesures dans
+☰ › **Préférences…**. Sans enregistrement, pas de décompte : rien ne part en trop vers
+l'enregistreur multipiste.
+
+**Latence** : ☰ › Préférences › **Sortie audio** affiche la latence de sortie estimée et les
+décrochages depuis le lancement. Un tampon plus petit rend les pads (et la DR-101) plus réactifs ;
+si le son craque et que les décrochages augmentent, prenez un tampon plus grand. Sur Android le
+réglage s'applique tout de suite ; sur PC la sortie est rouverte (court silence), et on y choisit
+aussi le périphérique de sortie (carte son USB, HDMI…). Sur PC, PipeWire/PulseAudio impose souvent
+sa propre taille de tampon : la latence affichée est celle réellement obtenue.
 
 ---
 
@@ -160,9 +171,17 @@ Onglet **Kit** :
 - **Importer un fichier MIDI…** : chaque mesure devient un pattern, les mesures identiques
   partagent le même pattern ; les notes sont associées aux instruments par leur note MIDI, puis
   par leur nom (kick, snare, hat…). Les notes sans instrument sont signalées.
+- **Patterns et chansons en ligne…** : la bibliothèque partagée par les utilisateurs d'Hydrogen
+  (environ 280 patterns et 26 chansons : rock, funk, bossa, valse…). **Ajouter** place un pattern
+  dans la chanson ; les patterns prévus pour le kit de la chanson sont en tête de liste (« Kit de
+  la chanson »). Un pattern prévu pour un autre kit place ses notes par numéro d'instrument, comme
+  dans Hydrogen. **Ouvrir** charge une chanson (elle est copiée dans les chansons de
+  l'application) ; toutes utilisent GMRockKit, fourni avec l'appli. Chaque fichier est contrôlé
+  avec l'empreinte publiée avant d'être utilisé.
 
-La sauvegarde automatique protège votre travail : à la réouverture, la session reprend là où
-elle en était.
+Avant de remplacer une chanson modifiée (nouvelle chanson, ouverture), l'appli propose de
+l'**enregistrer** ; rien n'est remplacé si l'enregistrement échoue. La sauvegarde automatique
+protège aussi votre travail : à la réouverture, la session reprend là où elle en était.
 
 ---
 
@@ -190,8 +209,10 @@ pad appris ; **Passer**, **Précédent**, **Terminer** et **Annuler** guident l'
 
 **Piloter l'appli depuis la DR-101** : dans **Pads de la DR-101…**, touchez un pad et choisissez
 son action : Lecture / pause, Arrêt, Enregistrement (lance aussi la lecture), Tap tempo,
-Métronome, Pattern suivant, Pattern précédent. Le pad affiche alors l'action, aussi sur l'écran
-Pads. Exemple pour enregistrer des prises sans toucher le téléphone : pad 13 = Enregistrement,
+Métronome, Pattern suivant, Pattern précédent, ou **Jouer un pattern** précis (choisi dans la
+liste) : comme dans Hydrogen, le pattern démarre à la fin de celui en cours, et la lecture se lance
+si elle était arrêtée (en mode pattern). De quoi arranger un morceau en direct depuis la DR-101.
+Le pad affiche alors l'action, aussi sur l'écran Pads. Exemple pour enregistrer des prises sans toucher le téléphone : pad 13 = Enregistrement,
 pad 16 = Lecture / pause.
 
 **MIDI et DR-101…** (menu ☰) : liste des entrées, connexion automatique, canal (laissez « Tous »),
@@ -213,8 +234,13 @@ la synchronisation (curseurs « Suivre le tempo… ») ne servira qu'avec un aut
   à droite.
 - Volume du téléphone vers 70–80 %, gain des entrées pour des crêtes vers −12 dBFS ; gardez le
   **limiteur** du maître actif.
-- Mode avion / Ne pas déranger pour éviter les bruits de notification ; l'écran reste allumé
-  pendant la lecture (MIUI arrête les applis en arrière-plan : laissez Hydrogenoid au premier plan).
+- Mode avion / Ne pas déranger pour éviter les bruits de notification.
+- La lecture continue **écran éteint** ou appli en arrière-plan : une notification « Hydrogenoid —
+  lecture » (bouton **Arrêter**) l'indique. Sur Xiaomi (MIUI), réglez la batterie de Hydrogenoid sur
+  « Pas de restrictions » (Paramètres › Applications › Hydrogenoid › Économiseur de batterie) pour
+  qu'elle ne soit jamais coupée pendant une prise. L'écran reste allumé pendant la lecture, sauf si
+  vous désactivez ce réglage dans ☰ › Préférences. Les touches lecture/pause d'un casque Bluetooth
+  ou d'un clavier pilotent aussi la lecture.
 - Pour caler la prise sur un projet existant, lancez la lecture en même temps que l'enregistrement,
   ou enregistrez un compte au métronome sur une piste à part.
 
@@ -235,7 +261,11 @@ la synchronisation (curseurs « Suivre le tempo… ») ne servira qu'avec un aut
    fichier commence exactement au premier temps et se place au début du morceau.
 
 Sur PC, la même chose en ligne de commande :
-`Hydrogenoid --render chanson.h2song DEMOHYDR.wav --rate 44100 --tail 3` (44,1 kHz / 16 bits par défaut).
+`Hydrogenoid --render chanson.h2song DEMOHYDR.wav --rate 44100 --tail 3` (44,1 kHz / 16 bits par défaut ;
+mode chanson comme l'export d'Hydrogen, `--mode pattern` pour le pattern sélectionné).
+
+Le fichier s'arrête au même endroit que l'export d'Hydrogen (dès que plus rien ne sonne) ; la
+traîne réglée est un maximum. Avec une réverb, celle-ci s'éteint entièrement.
 
 ---
 
@@ -259,10 +289,10 @@ exports, téléchargements de kits, erreurs, décrochages audio, et plantages é
 - Pas encore d'éditeur d'échantillons (bouclage, enveloppes, Rubber Band d'Hydrogen) : ces
   réglages sont conservés dans les fichiers mais pas appliqués.
 - Les effets LADSPA d'Hydrogen ne sont pas joués (remplacés par le compresseur et la réverb par
-  piste) ; l'automation de vélocité du mode chanson est conservée mais pas jouée.
+  piste). L'automation de vélocité du mode chanson est jouée et exportée (WAV, MIDI) comme dans
+  Hydrogen, mais pas encore modifiable dans l'interface.
 - Les composants multiples par instrument (Hydrogen 1.x) sont joués ensemble avec leurs volumes ;
   ces volumes ne sont pas encore réglables dans l'interface.
-- Android : pas de lecture garantie écran éteint ou appli en arrière-plan.
 - DR-101 : ses boutons et potentiomètres (tempo, volume, Start/Stop) n'envoient pas de MIDI ; seuls
   ses pads pilotent l'appli. Non testé avec l'appareil réel (le moniteur MIDI et le journal
   permettent de vérifier ce qu'elle envoie).

@@ -114,4 +114,7 @@ interface PlatformServices {
 
     /** Garde l'écran allumé pendant la lecture (Android). */
     fun keepScreenOn(on: Boolean) {}
+
+    /** Début / fin de lecture (Android : service de premier plan pour jouer écran éteint). */
+    fun playbackChanged(playing: Boolean) {}
 }

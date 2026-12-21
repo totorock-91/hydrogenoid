@@ -17,7 +17,10 @@ Boîte à rythmes compatible [Hydrogen](https://github.com/hydrogen-music/hydrog
   appris dans l'ordre de l'écran quelle que soit leur note, actions de pilotage (lecture,
   enregistrement, tap tempo, patterns), moniteur MIDI.
 - **Kits en ligne** : la liste publiée sur hydrogen-music.org, téléchargement vérifié (SHA-256)
-  et installation en un geste.
+  et installation en un geste ; **patterns et chansons en ligne** de la bibliothèque partagée
+  d'Hydrogen (283 patterns, 26 chansons).
+- **Enregistrement d'une prise** : décompte calé à l'échantillon près ; sur Android, lecture qui
+  continue écran éteint ; latence affichée et réglable (Préférences).
 - **Export WAV** stéréo 44,1/48 kHz, 16 bits (et pistes séparées aux noms courts), au format
   d'import du TASCAM DP-008EX.
 - **Journal de session** (un fichier par lancement, plantages compris), consultable et exportable
@@ -25,12 +28,15 @@ Boîte à rythmes compatible [Hydrogen](https://github.com/hydrogen-music/hydrog
 
 Le moteur audio (C++) reproduit le sampler d'Hydrogen 1.2 (enveloppe ADSR, filtre résonant,
 loi de panoramique, sélection des couches, humanisation, swing, lead/lag, groupes
-d'étouffement, stop notes) ; il est sans verrou dans le fil audio et précis à l'échantillon.
+d'étouffement, stop notes, automation de vélocité) ; il est sans verrou dans le fil audio et
+précis à l'échantillon. Le test fonctionnel d'Hydrogen sur l'automation de vélocité passe à
+l'identique : même longueur et chaque échantillon à ±1 du rendu de référence d'Hydrogen.
 
 Guide d'utilisation : [docs/guide-utilisateur.md](docs/guide-utilisateur.md).
 Pour contribuer : [docs/didacticiel-developpeur.md](docs/didacticiel-developpeur.md) (démarrer en 10 minutes,
 aussi en [PDF](docs/didacticiel-developpeur.pdf)). Historique du projet et des décisions :
-[docs/historique.md](docs/historique.md) ; changements par version : [CHANGELOG.md](CHANGELOG.md).
+[docs/historique.md](docs/historique.md) ; changements par version : [CHANGELOG.md](CHANGELOG.md) ;
+prochaines étapes : [docs/feuille-de-route.md](docs/feuille-de-route.md).
 
 ## Télécharger
 
@@ -74,7 +80,7 @@ Ligne de commande (PC) :
 
 ```sh
 Hydrogenoid --selftest
-Hydrogenoid --render chanson.h2song SORTIE.wav --rate 44100 --tail 3   # 16 bits par défaut
+Hydrogenoid --render chanson.h2song SORTIE.wav --rate 44100 --tail 3   # 16 bits, mode chanson par défaut
 Hydrogenoid --to-midi chanson.h2song sortie.mid
 Hydrogenoid --kits-en-ligne                                           # kits publiés sur hydrogen-music.org
 Hydrogenoid --installer-kit "Boss DR-110"                             # téléchargement vérifié + installation

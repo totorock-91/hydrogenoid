@@ -16,6 +16,8 @@ enum class PadAction(val label: String, val short: String) {
     METRONOME("Métronome", "Métronome"),
     NEXT_PATTERN("Pattern suivant", "Pattern +"),
     PREVIOUS_PATTERN("Pattern précédent", "Pattern −"),
+    /** Joue le pattern associé au pad ([PadMap.patterns]), comme « select and play pattern » d'Hydrogen. */
+    SELECT_PATTERN("Jouer un pattern choisi", "▸ Pattern"),
 }
 
 /**
@@ -30,6 +32,8 @@ data class PadMap(
     val actions: List<PadAction> = List(PAD_COUNT) { PadAction.SOUND },
     /** Carte apprise utilisée ; sinon note MIDI de l'instrument, comme Hydrogen. */
     val enabled: Boolean = false,
+    /** Pattern joué par chaque pad dont l'action est [PadAction.SELECT_PATTERN] (-1 : aucun). */
+    val patterns: List<Int> = List(PAD_COUNT) { -1 },
 ) {
     val learnedCount: Int get() = notes.count { it >= 0 }
 
@@ -41,18 +45,26 @@ data class PadMap(
 
     fun withAction(pad: Int, action: PadAction): PadMap = copy(actions = actions.mapIndexed { i, a -> if (i == pad) action else a })
 
+    fun withPattern(pad: Int, pattern: Int): PadMap = copy(
+        actions = actions.mapIndexed { i, a -> if (i == pad) PadAction.SELECT_PATTERN else a },
+        patterns = patterns.mapIndexed { i, p -> if (i == pad) pattern else p },
+    )
+
     fun serializeNotes(): String = notes.joinToString(",")
     fun serializeActions(): String = actions.joinToString(",") { it.name }
+    fun serializePatterns(): String = patterns.joinToString(",")
 
     companion object {
         const val PAD_COUNT = 16
 
-        fun parse(notes: String?, actions: String?, enabled: String?): PadMap {
+        fun parse(notes: String?, actions: String?, enabled: String?, patterns: String? = null): PadMap {
             val n = notes?.split(',')?.map { it.trim().toIntOrNull()?.takeIf { v -> v in 0..127 } ?: -1 }
                 ?.takeIf { it.size == PAD_COUNT } ?: List(PAD_COUNT) { -1 }
             val a = actions?.split(',')?.map { s -> PadAction.entries.firstOrNull { it.name == s.trim() } ?: PadAction.SOUND }
                 ?.takeIf { it.size == PAD_COUNT } ?: List(PAD_COUNT) { PadAction.SOUND }
-            return PadMap(n, a, enabled == "true" && n.any { it >= 0 })
+            val p = patterns?.split(',')?.map { it.trim().toIntOrNull()?.takeIf { v -> v >= 0 } ?: -1 }
+                ?.takeIf { it.size == PAD_COUNT } ?: List(PAD_COUNT) { -1 }
+            return PadMap(n, a, enabled == "true" && n.any { it >= 0 }, p)
         }
     }
 }

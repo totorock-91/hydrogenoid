@@ -301,7 +301,8 @@ static void testWavRoundTripAndRender(const std::string& dir) {
     if (rendered != nullptr) {
         // Two 4/4 bars at 120 BPM = 4 s = 176400 frames at 44.1 kHz.
         CHECK(rendered->frames == 176400, "rendered frames %d, expected 176400", rendered->frames);
-        const auto o2 = onsets(rendered->left, 0.5f);
+        CHECK(rendered->is16(), "16-bit render reloaded as 16-bit samples");
+        const auto o2 = onsets(rendered->channel(0), 0.5f);
         CHECK(o2.size() == 4, "rendered onsets %zu", o2.size());
         if (o2.size() == 4) CHECK(o2[1] == 44100 && o2[2] == 88200, "positions %d %d", o2[1], o2[2]);
     }
@@ -317,6 +318,240 @@ static void testWavRoundTripAndRender(const std::string& dir) {
         line[got] = '\0';
         CHECK(std::string(line).find("01KICK.WAV  kick") != std::string::npos, "PISTES.TXT content: %s", line);
     }
+}
+
+// Écrit un WAV PCM 16 bits exact (sans tramage), pour vérifier le stockage 16 bits.
+static void writePcm16(const std::string& path, const std::vector<int16_t>& interleaved, int channels, int rate) {
+    FILE* f = std::fopen(path.c_str(), "wb");
+    if (f == nullptr) return;
+    const uint32_t dataBytes = static_cast<uint32_t>(interleaved.size() * 2);
+    auto u32 = [&](uint32_t v) { unsigned char b[4] = {static_cast<unsigned char>(v), static_cast<unsigned char>(v >> 8), static_cast<unsigned char>(v >> 16), static_cast<unsigned char>(v >> 24)}; std::fwrite(b, 1, 4, f); };
+    auto u16 = [&](uint16_t v) { unsigned char b[2] = {static_cast<unsigned char>(v), static_cast<unsigned char>(v >> 8)}; std::fwrite(b, 1, 2, f); };
+    std::fwrite("RIFF", 1, 4, f); u32(36 + dataBytes); std::fwrite("WAVEfmt ", 1, 8, f); u32(16);
+    u16(1); u16(static_cast<uint16_t>(channels)); u32(static_cast<uint32_t>(rate));
+    u32(static_cast<uint32_t>(rate * channels * 2)); u16(static_cast<uint16_t>(channels * 2)); u16(16);
+    std::fwrite("data", 1, 4, f); u32(dataBytes);
+    for (int16_t v : interleaved) u16(static_cast<uint16_t>(v));
+    std::fclose(f);
+}
+
+// Échantillons 16 bits : stockés en 16 bits (moitié moins de mémoire) et joués
+// exactement comme leur conversion en flottants.
+static void testInt16Samples(const std::string& dir) {
+    std::vector<int16_t> stereo, dual;
+    for (int i = 0; i < 2000; ++i) {
+        const int16_t l = static_cast<int16_t>(std::lround(std::sin(i * 0.031) * 20000.0));
+        const int16_t r = static_cast<int16_t>(-l / 2);
+        stereo.push_back(l); stereo.push_back(r);
+        dual.push_back(l); dual.push_back(l);
+    }
+    writePcm16(dir + "/h2test_s16.wav", stereo, 2, kRate);
+    writePcm16(dir + "/h2test_s16_dual.wav", dual, 2, kRate);
+    SampleLoadError err;
+    auto s = loadSampleFile(dir + "/h2test_s16.wav", &err);
+    CHECK(s != nullptr && s->is16() && s->isStereo() && s->frames == 2000, "16-bit stereo WAV kept as int16");
+    if (s == nullptr) return;
+    CHECK(s->bytes() == 2000u * 2u * sizeof(int16_t), "memory %zu bytes (half of floats)", s->bytes());
+    CHECK(s->left16[123] == stereo[246] && s->right16[123] == stereo[247], "int16 values kept exactly");
+    const auto asFloat = s->channel(1);
+    CHECK(asFloat[123] == stereo[247] * (1.0f / 32768.0f), "conversion = dr_wav (x / 32768)");
+    auto d = loadSampleFile(dir + "/h2test_s16_dual.wav", &err);
+    CHECK(d != nullptr && d->is16() && !d->isStereo(), "identical channels stored once");
+
+    // Même son, stocké en 16 bits ou en flottants : rendu identique bit à bit,
+    // à hauteur normale (lecture exacte) et transposé (interpolation d'Hermite).
+    auto asFloats = std::make_shared<Sample>();
+    asFloats->left = s->channel(0);
+    asFloats->right = s->channel(1);
+    asFloats->frames = s->frames;
+    asFloats->sampleRate = s->sampleRate;
+    for (float pitch : {0.0f, 3.5f}) {
+        std::vector<float> outs[2];
+        for (int k = 0; k < 2; ++k) {
+            Engine e(kRate);
+            auto kit = std::make_shared<Kit>();
+            KitInstrument ki = instrument("s", k == 0 ? s : asFloats);
+            ki.params.pitchOffset = pitch;
+            ki.params.applyVelocity = false;
+            kit->instruments.push_back(ki);
+            e.commitKit(kit);
+            e.setMaster(1.0f, false);
+            render(e, 64);
+            e.trigger(0, 1.0f);
+            outs[k] = render(e, 2048);
+        }
+        bool same = outs[0] == outs[1];
+        float peak = 0.0f;
+        for (float v : outs[0]) peak = std::max(peak, std::fabs(v));
+        CHECK(same && peak > 0.1f, "int16 and float storage play identically (pitch %.1f, peak %f)", pitch, peak);
+    }
+}
+
+// Décompte d'une mesure à 120 BPM : quatre clics (un par noire, 24 000 trames),
+// puis la première note du pattern pile 2 s après le départ ; un arrêt annule le décompte.
+static void testCountIn() {
+    Engine e(kRate);
+    auto kit = std::make_shared<Kit>();
+    kit->instruments.push_back(instrument("kick", impulse()));
+    SongPattern p;
+    p.length = 192;
+    p.notes.push_back(note(0, 0));
+    setupPatternMode(e, kit, p, 120.0f);
+    e.setMetronome(false, 1.0f);   // les clics du décompte sonnent même sans métronome
+    render(e, 64);
+    e.play(1);
+    const auto x = render(e, 98000);
+    for (int k = 0; k < 4; ++k) {
+        float peak = 0.0f;
+        for (int i = k * 24000; i < k * 24000 + 600; ++i) peak = std::max(peak, std::fabs(x[i]));
+        CHECK(peak > 0.05f, "count-in click %d (peak %f)", k, peak);
+    }
+    CHECK(std::fabs(x[96000] - 1.0f) < 1e-4f, "first note exactly at the end of the count-in: %f", x[96000]);
+    CHECK(std::fabs(x[95999]) < 1e-6f && std::fabs(x[90000]) < 1e-6f, "silence just before the downbeat");
+    const TransportInfo t = e.transport();
+    CHECK(t.playing && t.countInBeats == 0, "transport running after the count-in");
+
+    e.stop(true);
+    render(e, 64);
+    e.play(2);
+    render(e, 30000);
+    const TransportInfo during = e.transport();
+    CHECK(!during.playing && during.countInBeats == 7, "during a 2-bar count-in: %d beats left", during.countInBeats);
+    e.stop(true);
+    const auto y = render(e, 200000);
+    float rest = 0.0f;
+    for (float v : y) rest = std::max(rest, std::fabs(v));
+    CHECK(rest < 1e-6f && !e.transport().playing, "stop cancels the count-in (peak %f)", rest);
+}
+
+// Automation de vélocité du mode chanson : mêmes cas que AutomationPathTest d'Hydrogen,
+// puis rendu (note au début de la colonne 0 et au milieu de la colonne 1).
+static void testVelocityAutomation() {
+    Song s;
+    CHECK(s.velocityFactorAt(0.0f) == 1.0f && s.velocityFactorAt(7.0f) == 1.0f, "no point: default 1");
+    s.setVelocityAutomation({{1.0f, 0.5f}});
+    CHECK(std::fabs(s.velocityFactorAt(1.0f) - 0.5f) < 1e-6f, "value of an anchor point");
+    s.setVelocityAutomation({{1.0f, 0.5f}, {2.0f, 0.7f}});
+    CHECK(std::fabs(s.velocityFactorAt(0.0f) - 0.5f) < 1e-6f, "before the first point: first value");
+    s.setVelocityAutomation({{1.0f, 0.4f}, {2.0f, 0.6f}});
+    CHECK(std::fabs(s.velocityFactorAt(3.0f) - 0.6f) < 1e-6f, "after the last point: last value");
+    s.setVelocityAutomation({{2.0f, 0.4f}, {1.0f, 0.9f}, {1.0f, 0.2f}});   // désordre, x répété : le dernier gagne
+    CHECK(s.velocityAutomation.size() == 2, "one point per x (%zu)", s.velocityAutomation.size());
+    CHECK(std::fabs(s.velocityFactorAt(1.5f) - 0.3f) < 1e-6f, "midpoint value %f", s.velocityFactorAt(1.5f));
+
+    Engine e(kRate);
+    auto kit = std::make_shared<Kit>();
+    kit->instruments.push_back(instrument("kick", impulse()));
+    auto song = std::make_shared<Song>();
+    song->bpm = 120.0f;
+    SongPattern a;
+    a.length = 192;
+    a.notes.push_back(note(0, 0, 0.8f));
+    a.notes.push_back(note(96, 0, 0.8f));
+    song->patterns = {a};
+    SongColumn c0, c1;
+    c0.patterns = {0};
+    c1.patterns = {0};
+    song->columns = {c0, c1};
+    // De 0,25 (x = 0) à 1,5 (x = 1,5) : facteurs 0,25 ; 0,667 ; 1,083 ; 1,5 pour les notes à x = 0 ; 0,5 ; 1 ; 1,5.
+    song->setVelocityAutomation({{0.0f, 0.25f}, {1.5f, 1.5f}});
+    e.commitKit(kit);
+    e.commitSong(song);
+    e.setMaster(1.0f, false);
+    e.setMode(PlaybackMode::Song);
+    e.play();
+    const auto x = render(e, 192000 + 100);
+    // 120 BPM : 500 trames par tick ; notes à 0, 48000, 96000, 144000. La dernière (0,8 × 1,5) est plafonnée à 1.
+    const float factors[] = {0.25f, 0.25f + 1.25f / 3.0f, 0.25f + 2.5f / 3.0f, 1.5f};
+    for (int k = 0; k < 4; ++k) {
+        const float expected = std::min(1.0f, 0.8f * factors[k]);
+        const float got = std::fabs(x[k * 48000]);
+        const float base = std::fabs(x[0]) / std::min(1.0f, 0.8f * factors[0]);   // gain de la vélocité 1
+        CHECK(std::fabs(got - base * expected) < 1e-3f * base, "note %d: %f, expected %f", k, got / base, expected);
+    }
+    // Mode pattern : pas d'automation (comme Hydrogen).
+    Engine p(kRate);
+    setupPatternMode(p, kit, a, 120.0f);
+    p.play();
+    const auto y = render(p, 100);
+    CHECK(std::fabs(std::fabs(y[0]) - std::fabs(x[0]) / 0.25f) < 1e-3f, "pattern mode ignores the automation");
+}
+
+// Interpolations d'Hydrogen (Interpolation.h) : une sinusoïde transposée d'un demi-ton,
+// comparée aux formules d'Hydrogen recalculées ici, pour chacun des cinq modes.
+static void testInterpolationModes() {
+    const int frames = 2000;
+    auto s = std::make_shared<Sample>();
+    s->left.resize(frames);
+    s->right.resize(frames);
+    for (int i = 0; i < frames; ++i) s->left[i] = s->right[i] = static_cast<float>(0.5 * std::sin(i * 0.3));
+    s->frames = frames;
+    s->sampleRate = kRate;
+    const char* names[] = {"linear", "cosine", "third", "cubic", "hermite"};
+    for (int mode = 0; mode < 5; ++mode) {
+        Engine e(kRate);
+        auto kit = std::make_shared<Kit>();
+        KitInstrument ki = instrument("tone", s);
+        ki.params.attack = 0.0f;
+        kit->instruments.push_back(ki);
+        e.commitKit(kit);
+        e.setMaster(1.0f, false);
+        e.setInterpolation(static_cast<Interpolation>(mode));
+        render(e, 16);
+        SongPattern p;
+        p.length = 192;
+        SongNote n = note(0, 0, 1.0f);
+        n.pitch = 1.0f;   // un demi-ton plus haut
+        p.notes.push_back(n);
+        setupPatternMode(e, kit, p, 120.0f);
+        e.setInterpolation(static_cast<Interpolation>(mode));
+        e.play();
+        const auto x = render(e, 600);
+        // Référence : formules d'Hydrogen (pas en float, position accumulée en double).
+        const float step = static_cast<float>(std::pow(1.0594630943593, 1.0));
+        double pos = 0.0;
+        double worst = 0.0;
+        std::vector<float> expect(600);
+        for (int i = 0; i < 600; ++i) {
+            const int k = static_cast<int>(pos);
+            const double mu = pos - k;
+            auto at = [&](int j) { return (j >= 0 && j < frames) ? s->left[j] : 0.0f; };
+            const float y0 = at(k - 1), y1 = at(k), y2 = at(k + 1), y3 = at(k + 2);
+            double v;
+            switch (mode) {
+            case 1: { const double mu2 = (1 - std::cos(mu * 3.14159)) / 2; v = y1 * (1 - mu2) + y2 * mu2; break; }
+            case 2: { const float c0 = y1, c1 = 0.5f * (y2 - y0), c3 = 1.5f * (y1 - y2) + 0.5f * (y3 - y0), c2 = y0 - y1 + c1 - c3;
+                      v = ((c3 * mu + c2) * mu + c1) * mu + c0; break; }
+            case 3: { const double mu2 = mu * mu, a0 = y3 - y2 - y0 + y1, a1 = y0 - y1 - a0, a2 = y2 - y0;
+                      v = a0 * mu * mu2 + a1 * mu2 + a2 * mu + y1; break; }
+            case 4: { const double mu2 = mu * mu, a0 = -0.5 * y0 + 1.5 * y1 - 1.5 * y2 + 0.5 * y3,
+                      a1 = y0 - 2.5 * y1 + 2 * y2 - 0.5 * y3, a2 = -0.5 * y0 + 0.5 * y2;
+                      v = a0 * mu * mu2 + a1 * mu2 + a2 * mu + y1; break; }
+            default: v = y1 * (1 - mu) + y2 * mu; break;
+            }
+            expect[i] = static_cast<float>(v);
+            pos += step;
+        }
+        // Le rendu applique un gain constant (vélocité, panoramique) : on le mesure puis on compare.
+        double num = 0.0, den = 0.0;
+        for (int i = 0; i < 600; ++i) { num += x[i] * expect[i]; den += expect[i] * expect[i]; }
+        const double g = den > 0 ? num / den : 0.0;
+        for (int i = 0; i < 600; ++i) worst = std::max(worst, std::fabs(x[i] - g * expect[i]));
+        CHECK(worst < 1e-5 && g > 0.1, "interpolation %s matches Hydrogen (max error %g, gain %f)", names[mode], worst, g);
+    }
+}
+
+// Les nombres dénormaux sont remis à zéro pendant le rendu, puis le mode est rétabli.
+static void testNoDenormals() {
+    volatile float tiny = 1.0e-39f;   // dénormal
+    float inside = 1.0f;
+    {
+        ScopedNoDenormals guard;
+        inside = tiny * 0.5f;
+    }
+    const float outside = tiny * 0.5f;
+    CHECK(inside == 0.0f, "denormal flushed inside the guard (%g)", static_cast<double>(inside));
+    CHECK(outside != 0.0f, "denormals restored after the guard (%g)", static_cast<double>(outside));
 }
 
 // Journal natif et compteurs remontés à l'application.
@@ -426,10 +661,15 @@ int main(int argc, char** argv) {
     testSwingAndLeadLag();
     testSongModeTimeline();
     testLayersAndMuteGroup();
+    testInterpolationModes();
     testCompressor();
     testReverbTail();
     testWavRoundTripAndRender(dir);
     testDiagnostics();
+    testInt16Samples(dir);
+    testNoDenormals();
+    testCountIn();
+    testVelocityAutomation();
     testMidiClockSync();
     testMidiNoteTriggers();
     if (argc > 2) testFlac(argv[2]);

@@ -35,11 +35,13 @@ object NativeBridge {
         velocities: FloatArray, pans: FloatArray, leadLags: FloatArray, pitches: FloatArray,
         probabilities: FloatArray, lengths: IntArray, noteOffs: BooleanArray,
     ): Int
+    /** Automation de vélocité du mode chanson : x = colonne + position dans la colonne, y = facteur. */
+    @JvmStatic external fun nSongSetVelocityAutomation(builder: Long, xs: FloatArray, ys: FloatArray)
     @JvmStatic external fun nSongAddColumn(builder: Long, patterns: IntArray, bpm: Float)
     @JvmStatic external fun nSongCommit(handle: Long, builder: Long)
     @JvmStatic external fun nSongDiscard(builder: Long)
 
-    @JvmStatic external fun nPlay(handle: Long)
+    @JvmStatic external fun nPlay(handle: Long, countInBars: Int)
     @JvmStatic external fun nStop(handle: Long, rewind: Boolean)
     @JvmStatic external fun nLocate(handle: Long, tick: Long)
     @JvmStatic external fun nSetMode(handle: Long, mode: Int)
@@ -67,6 +69,15 @@ object NativeBridge {
     ): Int
     @JvmStatic external fun nRenderProgress(handle: Long): Float
     @JvmStatic external fun nCancelRender(handle: Long)
+
+    /** Interpolation des notes transposées ou rééchantillonnées : 0 linéaire … 4 Hermite (Hydrogen). */
+    @JvmStatic external fun nSetInterpolation(handle: Long, mode: Int)
+
+    /** [out] : fréquence, rafale, tampon, capacité (trames), latence estimée (ms). */
+    @JvmStatic external fun nAudioInfo(handle: Long, out: DoubleArray)
+    @JvmStatic external fun nSetBufferFrames(handle: Long, frames: Int): Boolean
+    @JvmStatic external fun nOutputDevices(handle: Long): Array<String>
+    @JvmStatic external fun nSetOutputDevice(handle: Long, name: String): Boolean
 
     /** [out] : voix volées, commandes perdues, MIDI perdus, notes perdues, xruns, crête CPU ‰, tampon, journal perdu. */
     @JvmStatic external fun nStats(handle: Long, out: LongArray)

@@ -28,6 +28,8 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -51,7 +53,13 @@ enum class Screen(val label: String, val icon: ImageVector) {
     KIT("Kit", H2Icons.Kit),
 }
 
-enum class AppDialog { OPEN_SONG, EXPORT_AUDIO, SONG_INFO, MIDI, PAD_MAP, JOURNAL, ONLINE_KITS, ABOUT }
+enum class AppDialog { OPEN_SONG, EXPORT_AUDIO, SONG_INFO, MIDI, PAD_MAP, JOURNAL, ONLINE_KITS, ONLINE_LIBRARY, PREFERENCES, ABOUT }
+
+/**
+ * À appeler avant de remplacer la chanson (nouvelle, ouverture…) : si elle a des
+ * modifications non enregistrées, l'action attend la réponse de l'utilisateur.
+ */
+val LocalReplaceGuard = staticCompositionLocalOf<(() -> Unit) -> Unit> { { it() } }
 
 /** Interface complète de Hydrogenoid (Android et PC). */
 @Composable
@@ -61,6 +69,10 @@ fun App(controller: AppController, initialScreen: Screen = Screen.PATTERN, initi
         var screen by remember { mutableStateOf(initialScreen) }
         var dialog by remember { mutableStateOf(initialDialog) }
         val snackbar = remember { SnackbarHostState() }
+        var pendingReplace by remember { mutableStateOf<(() -> Unit)?>(null) }
+        val replaceGuard: (() -> Unit) -> Unit = remember(controller) {
+            { action -> if (controller.state.value.modified) pendingReplace = action else action() }
+        }
 
         LaunchedEffect(state.message) {
             val m = state.message ?: return@LaunchedEffect
@@ -69,6 +81,7 @@ fun App(controller: AppController, initialScreen: Screen = Screen.PATTERN, initi
         }
         LaunchedEffect(screen) { controller.setMetersEnabled(screen == Screen.MIXER) }
 
+        CompositionLocalProvider(LocalReplaceGuard provides replaceGuard) {
         Scaffold(
             snackbarHost = { SnackbarHost(snackbar) },
             containerColor = H2Colors.window,
@@ -78,8 +91,9 @@ fun App(controller: AppController, initialScreen: Screen = Screen.PATTERN, initi
                 val landscape = maxWidth > maxHeight
                 val compact = maxWidth < 600.dp
                 val tall = maxHeight >= 560.dp
+                val narrow = maxWidth < 380.dp
                 Column(Modifier.fillMaxSize()) {
-                    TransportBar(controller, state, compact = compact, onDialog = { dialog = it })
+                    TransportBar(controller, state, compact = compact, onDialog = { dialog = it }, narrow = narrow)
                     HorizontalDivider(color = H2Colors.darker)
                     Row(Modifier.weight(1f).fillMaxWidth()) {
                         if (!compact || landscape) {
@@ -147,8 +161,34 @@ fun App(controller: AppController, initialScreen: Screen = Screen.PATTERN, initi
             AppDialog.PAD_MAP -> PadMapDialog(controller, state) { dialog = null }
             AppDialog.JOURNAL -> JournalDialog(controller, state) { dialog = null }
             AppDialog.ONLINE_KITS -> OnlineKitsDialog(controller, state) { dialog = null }
+            AppDialog.ONLINE_LIBRARY -> OnlineLibraryDialog(controller, state) { dialog = null }
+            AppDialog.PREFERENCES -> PreferencesDialog(controller, state) { dialog = null }
             AppDialog.ABOUT -> AboutDialog(controller) { dialog = null }
             null -> {}
+        }
+        }
+
+        pendingReplace?.let { action ->
+            AlertDialog(
+                onDismissRequest = { pendingReplace = null },
+                title = { Text("Modifications non enregistrées") },
+                text = { Text("« ${state.song.name} » a des modifications non enregistrées. Les enregistrer avant de continuer ?") },
+                confirmButton = {
+                    TextButton(onClick = {
+                        pendingReplace = null
+                        controller.saveSong(onSaved = action)   // rien n'est remplacé si l'enregistrement échoue
+                    }) { Text("Enregistrer") }
+                },
+                dismissButton = {
+                    Row {
+                        TextButton(onClick = { pendingReplace = null }) { Text("Annuler") }
+                        TextButton(onClick = {
+                            pendingReplace = null
+                            action()
+                        }) { Text("Ne pas enregistrer", color = H2Colors.red) }
+                    }
+                },
+            )
         }
 
         val busy = state.busy

@@ -183,9 +183,10 @@ void Engine::collectGarbage() {
     sampleCache_.purgeUnused();
 }
 
-void Engine::play() {
+void Engine::play(int countInBars) {
     Command c;
     c.type = CommandType::Play;
+    c.i[0] = std::max(0, std::min(countInBars, 8));
     push(c);
 }
 
@@ -260,6 +261,17 @@ void Engine::setMetronome(bool enabled, float volume) {
     c.type = CommandType::SetMetronome;
     c.i[0] = enabled ? 1 : 0;
     c.f[0] = clampv(volume, 0.0f, 1.5f);
+    push(c);
+}
+
+void Engine::setInterpolation(Interpolation mode) {
+    {
+        std::lock_guard<std::mutex> lock(shadowMutex_);
+        shadow_.interpolation = mode;
+    }
+    Command c;
+    c.type = CommandType::SetInterpolation;
+    c.i[0] = static_cast<int>(mode);
     push(c);
 }
 
@@ -410,6 +422,7 @@ TransportInfo Engine::transport() const {
     t.bpm = uiBpm_.load(std::memory_order_relaxed);
     t.cycleLength = uiCycleLength_.load(std::memory_order_relaxed);
     t.clockLocked = uiClockLocked_.load(std::memory_order_relaxed);
+    t.countInBeats = uiCountInBeats_.load(std::memory_order_relaxed);
     return t;
 }
 
@@ -498,8 +511,54 @@ void Engine::applySwaps() {
     }
 }
 
+void Engine::beginPlayback() {
+    playing_ = true;
+    queueTick_ = static_cast<long long>(std::ceil(tick_ - 1e-9));
+}
+
+// Clicks on every beat of `bars` bars of what is about to play (the pattern
+// cycle, or the song column at the play position), accent on each bar; the
+// transport starts when they are over (see processPlanar).
+void Engine::startCountIn(int bars) {
+    int barTicks = kTicksPerBar44;
+    int denominator = 4;
+    if (mode_ == PlaybackMode::Song && song_->lengthTicks > 0) {
+        const long long st = std::max(0LL, songTick(static_cast<long long>(tick_)));
+        const SongColumn& col = song_->columns[song_->columnAtTick(st)];
+        barTicks = col.length;
+        for (int p : col.patterns) {
+            if (p >= 0 && p < static_cast<int>(song_->patterns.size())) {
+                denominator = song_->patterns[p].denominator;
+                break;
+            }
+        }
+    } else {
+        barTicks = cycleLength_;
+        for (int k = 0; k < selectionCount_; ++k) {
+            const int p = selection_[k];
+            if (p >= 0 && p < static_cast<int>(song_->patterns.size())) {
+                denominator = song_->patterns[p].denominator;
+                break;
+            }
+        }
+    }
+    barTicks = std::max(1, barTicks);
+    const int beatTicks = std::max(1, kTicksPerBar44 / std::max(1, denominator));   // 48 = noire, 24 = croche
+    const int beatsPerBar = std::max(1, (barTicks + beatTicks - 1) / beatTicks);
+    const double fpt = framesPerTick(tempoAtTick(tick_));
+    countInBeatFrames_ = std::max(1.0, beatTicks * fpt);
+    for (int k = 0; k < beatsPerBar * bars; ++k) {
+        PendingNote n;
+        n.frame = frame_ + static_cast<long long>(std::llround(k * countInBeatFrames_));
+        n.instrument = (k % beatsPerBar == 0) ? -1 : -2;
+        insertPending(n);
+    }
+    countInFramesLeft_ = std::max(1LL, static_cast<long long>(std::llround(static_cast<double>(barTicks) * fpt * bars)));
+}
+
 void Engine::stopTransportInternal(bool rewind) {
     playing_ = false;
+    countInFramesLeft_ = 0;
     noteQueueSize_ = 0;
     clockStartPending_ = false;
     clockContinuePending_ = false;
@@ -527,11 +586,14 @@ void Engine::stopTransportInternal(bool rewind) {
 void Engine::applyCommand(const Command& c) {
     switch (c.type) {
     case CommandType::Play:
-        if (!playing_) {
+        if (!playing_ && countInFramesLeft_ <= 0) {
             if (mode_ == PlaybackMode::Song && song_->lengthTicks <= 0) break;
-            playing_ = true;
             noteQueueSize_ = 0;
-            queueTick_ = static_cast<long long>(std::ceil(tick_ - 1e-9));
+            if (c.i[0] > 0) {
+                startCountIn(c.i[0]);
+            } else {
+                beginPlayback();
+            }
         }
         break;
     case CommandType::Stop:
@@ -602,6 +664,9 @@ void Engine::applyCommand(const Command& c) {
     case CommandType::SetMetronome:
         metronomeOn_ = c.i[0] != 0;
         metronomeVolume_ = c.f[0];
+        break;
+    case CommandType::SetInterpolation:
+        interpolation_ = static_cast<Interpolation>(std::min(4, std::max(0, c.i[0])));
         break;
     case CommandType::SetGroove:
         swing_ = c.f[0];
@@ -912,7 +977,8 @@ void Engine::insertPending(const PendingNote& n) {
     ++noteQueueSize_;
 }
 
-void Engine::queuePatternNotes(const SongPattern& pattern, int local, long long absTick, long long baseFrame) {
+void Engine::queuePatternNotes(const SongPattern& pattern, int local, long long absTick, long long baseFrame,
+                               float velocityFactor) {
     if (local < 0 || local >= pattern.length) return;
     const int begin = pattern.firstNoteAtTick[local];
     const int end = pattern.firstNoteAtTick[local + 1];
@@ -935,7 +1001,8 @@ void Engine::queuePatternNotes(const SongPattern& pattern, int local, long long 
         PendingNote n;
         n.frame = std::max(frame_, baseFrame + static_cast<long long>(std::llround(delay)));
         n.instrument = sn.instrument;
-        n.velocity = clampv(velocity, 0.0f, 1.0f);
+        // Hydrogen: humanized velocity clamped, then the song's velocity automation, clamped again.
+        n.velocity = clampv(clampv(velocity, 0.0f, 1.0f) * velocityFactor, 0.0f, 1.0f);
         n.pan = sn.pan;
         n.pitch = sn.pitch;
         n.probability = sn.probability;
@@ -965,9 +1032,12 @@ void Engine::queueNotesAtTick(long long absTick) {
         const SongColumn& col = song_->columns[c];
         const int local = static_cast<int>(st - col.startTick);
         if (local % kTicksPerQuarter == 0) queueClick(local == 0);
+        // Velocity automation: column + fraction of the column already played (Hydrogen 1.2).
+        const float automation = song_->velocityFactorAt(
+            static_cast<float>(c) + static_cast<float>(local) / static_cast<float>(std::max(1, col.length)));
         for (int p : col.patterns) {
             if (p >= 0 && p < static_cast<int>(song_->patterns.size())) {
-                queuePatternNotes(song_->patterns[p], local, absTick, baseFrame);
+                queuePatternNotes(song_->patterns[p], local, absTick, baseFrame, automation);
             }
         }
         return;
@@ -1121,8 +1191,12 @@ void Engine::startNote(const PendingNote& n, int offset) {
         v->age = ++voiceCounter_;
         v->sample = layer.sample.get();
         v->position = 0.0;
-        v->step = pitchToFactor(pitch + layer.pitch) * static_cast<double>(layer.sample->sampleRate) / sampleRate_;
-        if (std::fabs(v->step - 1.0) < 1e-9) v->step = 1.0;
+        // Hydrogen resamples when the pitch is not 0 or the rates differ (bResample).
+        const float totalPitch = pitch + layer.pitch;
+        v->step = (totalPitch != 0.0f || layer.sample->sampleRate != sampleRate_)
+                      ? hydrogenStep(totalPitch, layer.sample->sampleRate, sampleRate_)
+                      : 1.0;
+        v->interpolation = interpolation_;
         v->baseGain = (ip.applyVelocity ? n.velocity : 1.0f) * layer.gain * ip.gain * comp.gain;
         v->notePan = n.pan;
         v->startOffset = offset;
@@ -1236,10 +1310,32 @@ void Engine::processBlock(float* outL, float* outR, int frames) {
         uiGr_[i].store(grDb_[i], std::memory_order_relaxed);
     }
 
+    // Metronome click (count-in included), not scaled by the master volume. Mixed
+    // before the limiter: added after it, a click on a loud passage went over full
+    // scale (1.37 measured) and clipped the analogue output.
+    float click[kMaxBlock];
+    bool hasClick = false;
+    if (clickPlaying_ != nullptr) {
+        const std::vector<float>& c = *clickPlaying_;
+        const int start = std::min(clickOffset_, frames);
+        clickOffset_ = std::max(0, clickOffset_ - frames);
+        std::fill(click, click + frames, 0.0f);
+        for (int f = start; f < frames && clickPos_ < static_cast<int>(c.size()); ++f) {
+            click[f] = c[clickPos_] * metronomeVolume_;
+            ++clickPos_;
+        }
+        hasClick = includeMetronome_;
+        if (clickPos_ >= static_cast<int>(c.size())) clickPlaying_ = nullptr;
+    }
+
     float mpL = 0.0f, mpR = 0.0f;
     for (int f = 0; f < frames; ++f) {
         float l = masterL_[f] * masterVolume_;
         float r = masterR_[f] * masterVolume_;
+        if (hasClick) {
+            l += click[f];
+            r += click[f];
+        }
         if (limiter_) {
             l = softLimit(l);
             r = softLimit(r);
@@ -1250,34 +1346,23 @@ void Engine::processBlock(float* outL, float* outR, int frames) {
         mpR = std::max(mpR, std::fabs(r));
     }
 
-    if (clickPlaying_ != nullptr) {
-        const std::vector<float>& click = *clickPlaying_;
-        const int start = std::min(clickOffset_, frames);
-        clickOffset_ = std::max(0, clickOffset_ - frames);
-        for (int f = start; f < frames && clickPos_ < static_cast<int>(click.size()); ++f) {
-            if (includeMetronome_) {
-                const float s = click[clickPos_] * metronomeVolume_;
-                outL[f] += s;
-                outR[f] += s;
-            }
-            ++clickPos_;
-        }
-        if (clickPos_ >= static_cast<int>(click.size())) clickPlaying_ = nullptr;
-    }
-
     atomicMax(masterPeakL_, mpL);
     atomicMax(masterPeakR_, mpR);
 }
 
 void Engine::processPlanar(float* outL, float* outR, int frames) {
+    // Real time and export alike: no denormal slowdowns in reverb or filter tails.
+    ScopedNoDenormals noDenormals;
     int done = 0;
     while (done < frames) {
-        const int n = std::min(kMaxBlock, frames - done);
+        int n = std::min(kMaxBlock, frames - done);
         applySwaps();
         Command c;
         while (commands_.pop(c)) applyCommand(c);
         MidiEvent e;
         while (midi_.pop(e)) handleMidi(e);
+        // Décompte : le bloc s'arrête pile à sa fin, le transport démarre au bloc suivant.
+        if (countInFramesLeft_ > 0 && countInFramesLeft_ < n) n = static_cast<int>(countInFramesLeft_);
 
         scheduleNotes(n);
         startDueNotes(n);
@@ -1285,9 +1370,20 @@ void Engine::processPlanar(float* outL, float* outR, int frames) {
         if (playing_) advanceTransport(n);
         frame_ += n;
         done += n;
+        if (countInFramesLeft_ > 0) {
+            countInFramesLeft_ -= n;
+            if (countInFramesLeft_ <= 0) {
+                countInFramesLeft_ = 0;
+                beginPlayback();
+            }
+        }
     }
 
     uiPlaying_.store(playing_, std::memory_order_relaxed);
+    uiCountInBeats_.store(countInFramesLeft_ > 0
+                              ? static_cast<int>(std::ceil(static_cast<double>(countInFramesLeft_) / countInBeatFrames_ - 1e-9))
+                              : 0,
+                          std::memory_order_relaxed);
     uiMode_.store(static_cast<int>(mode_), std::memory_order_relaxed);
     uiTick_.store(tick_, std::memory_order_relaxed);
     uiBpm_.store(tempoAtTick(tick_), std::memory_order_relaxed);
@@ -1377,6 +1473,7 @@ int Engine::renderToFile(const RenderOptions& o) {
     offline->setPatternSelection(sh.selection, true);
     offline->setMaster(sh.masterVolume, sh.limiter);
     offline->setMetronome(o.includeMetronome, sh.metronomeVolume);
+    offline->setInterpolation(sh.interpolation);
     // The song (applied first) carries its own tempo and groove; the live
     // values set by the user take precedence.
     offline->setBpm(sh.bpm);
@@ -1440,47 +1537,108 @@ int Engine::renderToFile(const RenderOptions& o) {
 
     float outL[kMaxBlock], outR[kMaxBlock];
     const long long tailMax = static_cast<long long>(std::max(0.0f, o.tailSeconds) * o.sampleRate);
-    long long tailDone = 0;
-    bool inTail = false;
+    // Frames of music: the transport stops exactly there; what follows is the tail.
+    const long long songEnd = std::llround(offline->framesBetween(offline->tick_, static_cast<double>(endTick)));
+
+    // End of the render like Hydrogen 1.2 (DiskWriterDriver), so that exports match
+    // Hydrogen's to the frame: the last column is rendered in buffers of 1024 frames
+    // counted from its start, each column lasting (int)(float tick size × ticks).
+    // Before each buffer past the end of the column, rendering stops when no note
+    // sounds any more; from the buffer holding that end on, exactly silent frames
+    // are counted (never reset, like Hydrogen) and rendering stops at the 200th.
+    // The tail setting stays an upper limit. With a reverb (not in Hydrogen), the
+    // previous rule applies: the reverb rings out.
+    bool anyReverb = false;
+    for (const auto& ki : kitCopy->instruments) anyReverb = anyReverb || ki.reverb.enabled;
+    const bool hydrogenEnd = !anyReverb && tailMax > 0;
+    long long h2LastStart = 0;
+    long long h2LastLength = 0;
+    {
+        auto columnFrames = [&](int lengthTicks, float bpm) {
+            const float tickSize = static_cast<float>(static_cast<double>(o.sampleRate) * 60.0 /
+                                                      static_cast<double>(std::max(1.0f, bpm)) / 48.0);
+            return static_cast<long long>(tickSize * static_cast<float>(lengthTicks));
+        };
+        long long total = 0;
+        if (o.mode == PlaybackMode::Song) {
+            for (int rep = 0; rep < loops; ++rep) {
+                for (const auto& col : song->columns) {
+                    const long long startTick = col.startTick + static_cast<long long>(rep) * song->lengthTicks;
+                    h2LastLength = columnFrames(col.length, offline->tempoAtTick(static_cast<double>(startTick)));
+                    total += h2LastLength;
+                }
+            }
+        } else {
+            const int cycle = static_cast<int>(endTick / loops);
+            for (int rep = 0; rep < loops; ++rep) {
+                h2LastLength = columnFrames(cycle, offline->bpm_);
+                total += h2LastLength;
+            }
+        }
+        h2LastStart = total - h2LastLength;
+    }
+    constexpr int kH2Buffer = 1024;
+    constexpr int kH2SilentFrames = 200;
+    int silentFrames = 0;
+
+    long long written = 0;
+    bool transportStopped = false;
     for (;;) {
         if (renderCancel_.load()) {
             master.close();
             H2_LOGW("export", "Rendu annulé");
             return -2;
         }
-        int writeFrames = kMaxBlock;
-        if (!inTail) {
-            const double framesToEnd = offline->framesBetween(offline->tick_, static_cast<double>(endTick));
-            if (framesToEnd <= kMaxBlock) {
-                writeFrames = std::max(0, static_cast<int>(std::llround(framesToEnd)));
-                inTail = true;
+        long long chunk = kMaxBlock;
+        if (written < songEnd) chunk = std::min(chunk, songEnd - written);
+        if (hydrogenEnd) {
+            const long long rel = written - h2LastStart;
+            chunk = std::min(chunk, rel >= 0 ? kH2Buffer - rel % kH2Buffer : -rel);
+        }
+        if (written >= songEnd) {
+            if (!transportStopped) {
+                offline->stopTransportInternal(false);
+                transportStopped = true;
             }
-            renderProgress_.store(static_cast<float>(clampv(offline->tick_ / static_cast<double>(endTick), 0.0, 1.0)) * 0.97f);
+            if (tailMax == 0 || written - songEnd >= tailMax) break;
+            bool sounding = false;
+            for (const auto& v : offline->voices_) sounding = sounding || v.active;
+            if (hydrogenEnd) {
+                const long long rel = written - h2LastStart;
+                if (rel >= h2LastLength && rel % kH2Buffer == 0 && !sounding) break;
+            } else {
+                bool ringing = sounding;
+                for (int i = 0; i < kitSize; ++i) ringing = ringing || (offline->revParams_[i].enabled && offline->reverbTail_[i] > 0);
+                if (!ringing) break;
+            }
+            chunk = std::min(chunk, songEnd + tailMax - written);
+        } else {
+            renderProgress_.store(static_cast<float>(written) / static_cast<float>(std::max(1LL, songEnd)) * 0.97f);
         }
-        offline->processPlanar(outL, outR, kMaxBlock);
-        int frames = kMaxBlock;
-        if (inTail && writeFrames < kMaxBlock && tailDone == 0) {
-            // The end of the song falls inside this block: everything after it is tail.
-            offline->stopTransportInternal(false);
-            if (tailMax == 0) frames = writeFrames;
-            tailDone = kMaxBlock - writeFrames;
-        } else if (inTail) {
-            if (offline->playing_) offline->stopTransportInternal(false);
-            tailDone += kMaxBlock;
-        }
-        if (frames > 0) {
-            master.write(outL, outR, frames);
-            for (int i = 0; i < static_cast<int>(stems.size()); ++i) {
-                stems[i]->write(stemL.data() + static_cast<size_t>(i) * kMaxBlock,
-                                stemR.data() + static_cast<size_t>(i) * kMaxBlock, frames);
+        const int n = static_cast<int>(std::max(1LL, chunk));
+        offline->processPlanar(outL, outR, n);
+        int frames = n;
+        bool silenceReached = false;
+        if (hydrogenEnd) {
+            const long long rel = written - h2LastStart;
+            if (rel >= 0 && h2LastLength - (rel - rel % kH2Buffer) < kH2Buffer) {
+                for (int i = 0; i < n; ++i) {
+                    if (outL[i] == 0.0f && outR[i] == 0.0f) ++silentFrames;
+                    if (silentFrames == kH2SilentFrames) {
+                        frames = i + 1;
+                        silenceReached = true;
+                        break;
+                    }
+                }
             }
         }
-        if (inTail) {
-            bool ringing = false;
-            for (const auto& v : offline->voices_) ringing = ringing || v.active;
-            for (int i = 0; i < kitSize; ++i) ringing = ringing || (offline->revParams_[i].enabled && offline->reverbTail_[i] > 0);
-            if (tailMax == 0 || tailDone >= tailMax || !ringing) break;
+        master.write(outL, outR, frames);
+        for (int i = 0; i < static_cast<int>(stems.size()); ++i) {
+            stems[i]->write(stemL.data() + static_cast<size_t>(i) * kMaxBlock,
+                            stemR.data() + static_cast<size_t>(i) * kMaxBlock, frames);
         }
+        written += frames;
+        if (silenceReached) break;
     }
     bool ok = master.close();
     for (auto& w : stems) ok = w->close() && ok;

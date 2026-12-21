@@ -97,7 +97,7 @@ fun PadsScreen(controller: AppController, state: AppState, modifier: Modifier = 
                                 if (action != PadAction.SOUND || index < instruments.size) {
                                     Pad(
                                         number = pad + 1,
-                                        name = if (action != PadAction.SOUND) action.short else instruments[index].name,
+                                        name = if (action != PadAction.SOUND) padActionLabel(state, pad) else instruments[index].name,
                                         sub = if (action != PadAction.SOUND) action.label else {
                                             val note = instruments[index].midiOutNote
                                             val learned = map.notes[pad].takeIf { map.enabled && it >= 0 }

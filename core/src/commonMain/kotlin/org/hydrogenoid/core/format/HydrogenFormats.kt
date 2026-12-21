@@ -447,7 +447,8 @@ object H2PatternFormat {
         }
         val patternElement = root.child("pattern") ?: throw FormatException("Aucun <pattern> dans le fichier")
         return PatternFile(
-            drumkitName = root.string("drumkit_name"),
+            // Hydrogen 0.9 à 1.1 : <pattern_for_drumkit> (le format de la plupart des patterns partagés).
+            drumkitName = root.string("drumkit_name").ifBlank { root.string("pattern_for_drumkit") },
             author = root.string("author"),
             license = root.string("license"),
             pattern = PatternXml.parse(patternElement),

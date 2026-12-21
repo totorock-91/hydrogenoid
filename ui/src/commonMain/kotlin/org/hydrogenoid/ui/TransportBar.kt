@@ -46,7 +46,7 @@ import org.hydrogenoid.core.model.PlaybackMode
 import kotlin.math.roundToInt
 
 @Composable
-fun TransportBar(controller: AppController, state: AppState, compact: Boolean, onDialog: (AppDialog) -> Unit) {
+fun TransportBar(controller: AppController, state: AppState, compact: Boolean, onDialog: (AppDialog) -> Unit, narrow: Boolean = false) {
     val song = state.song
     val title = (if (state.modified) "• " else "") + song.name
     if (compact) {
@@ -55,12 +55,14 @@ fun TransportBar(controller: AppController, state: AppState, compact: Boolean, o
                 MainMenu(controller, state, onDialog)
                 TransportButtons(controller, state)
                 Spacer(Modifier.weight(1f))
-                BpmControl(controller, state)
+                BpmControl(controller, state, narrow)
             }
             Spacer(Modifier.height(4.dp))
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 ModeSwitch(controller, song.mode)
-                ToggleButton("Boucle", song.loopEnabled, controller::toggleLoop)
+                // Écran étroit (moins de 380 dp) : boucle en icône pour garder de la place.
+                if (narrow) IconButton2(H2Icons.Loop, "Boucle", controller::toggleLoop, active = song.loopEnabled, size = 34.dp)
+                else ToggleButton("Boucle", song.loopEnabled, controller::toggleLoop)
                 IconButton2(H2Icons.Metronome, "Métronome", controller::toggleMetronome, active = state.metronomeOn, size = 34.dp)
                 PositionDisplay(controller, Modifier.weight(1f))
                 IconButton2(H2Icons.Undo, "Annuler", controller::undo, enabled = state.canUndo, size = 34.dp)
@@ -115,18 +117,23 @@ private fun ModeSwitch(controller: AppController, mode: PlaybackMode) {
 }
 
 @Composable
-private fun BpmControl(controller: AppController, state: AppState) {
+private fun BpmControl(controller: AppController, state: AppState, narrow: Boolean = false) {
     val transport by controller.transport.collectAsState()
     var editing by remember { mutableStateOf(false) }
     val shown = if (transport.clockLocked || (transport.playing && state.song.isTimelineActivated)) transport.bpm else state.song.bpm
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Stepper(
-            value = formatBpm(shown),
-            onMinus = { controller.setBpm(state.song.bpm - 1f) },
-            onPlus = { controller.setBpm(state.song.bpm + 1f) },
-            onValueClick = { editing = true },
-            width = 62.dp,
-        )
+        if (narrow) {
+            // Sans boutons − / + : on touche la valeur pour saisir le tempo.
+            ToggleButton(formatBpm(shown), false, { editing = true }, minWidth = 52.dp)
+        } else {
+            Stepper(
+                value = formatBpm(shown),
+                onMinus = { controller.setBpm(state.song.bpm - 1f) },
+                onPlus = { controller.setBpm(state.song.bpm + 1f) },
+                onValueClick = { editing = true },
+                width = 62.dp,
+            )
+        }
         Spacer(Modifier.width(4.dp))
         ToggleButton("TAP", false, controller::tapTempo, minWidth = 40.dp)
     }
@@ -172,10 +179,15 @@ private fun PositionDisplay(controller: AppController, modifier: Modifier = Modi
         modifier.height(34.dp).clip(RoundedCornerShape(5.dp)).background(Color(20, 24, 30)).padding(horizontal = 8.dp),
         contentAlignment = Alignment.CenterStart,
     ) {
-        Text(
-            text + if (t.clockLocked) "  ⏱" else "", fontFamily = FontFamily.Monospace,
-            color = if (t.playing) H2Colors.highlight else H2Colors.textDim, fontSize = 14.sp, maxLines = 1,
-        )
+        if (t.countInBeats > 0) {
+            // Décompte avant une prise : temps restants.
+            Text("Décompte ${t.countInBeats}", fontFamily = FontFamily.Monospace, color = H2Colors.red, fontSize = 14.sp, maxLines = 1)
+        } else {
+            Text(
+                text + if (t.clockLocked) "  ⏱" else "", fontFamily = FontFamily.Monospace,
+                color = if (t.playing) H2Colors.highlight else H2Colors.textDim, fontSize = 14.sp, maxLines = 1,
+            )
+        }
     }
 }
 
@@ -215,7 +227,8 @@ private fun MainMenu(controller: AppController, state: AppState, onDialog: (AppD
                     action()
                 },
             )
-            item("Nouvelle chanson", controller::newSong)
+            val guard = LocalReplaceGuard.current
+            item("Nouvelle chanson") { guard(controller::newSong) }
             item("Ouvrir…") { onDialog(AppDialog.OPEN_SONG) }
             item("Enregistrer") { controller.saveSong() }
             item("Propriétés de la chanson…") { onDialog(AppDialog.SONG_INFO) }
@@ -230,7 +243,9 @@ private fun MainMenu(controller: AppController, state: AppState, onDialog: (AppD
             item("MIDI et DR-101…") { onDialog(AppDialog.MIDI) }
             item("Pads de la DR-101…") { onDialog(AppDialog.PAD_MAP) }
             if (controller.onlineKitsAvailable) item("Kits en ligne (hydrogen-music.org)…") { onDialog(AppDialog.ONLINE_KITS) }
+            if (controller.onlineLibraryAvailable) item("Patterns et chansons en ligne…") { onDialog(AppDialog.ONLINE_LIBRARY) }
             item("Journal de session…") { onDialog(AppDialog.JOURNAL) }
+            item("Préférences…") { onDialog(AppDialog.PREFERENCES) }
             item("À propos…") { onDialog(AppDialog.ABOUT) }
         }
     }

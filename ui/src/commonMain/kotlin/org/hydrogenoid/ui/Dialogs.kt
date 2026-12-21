@@ -144,6 +144,7 @@ fun ColumnMenuDialog(
 @Composable
 fun OpenSongDialog(controller: AppController, onDismiss: () -> Unit) {
     var songs by remember { mutableStateOf(controller.listSongs()) }
+    val guard = LocalReplaceGuard.current
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Ouvrir une chanson") },
@@ -151,7 +152,7 @@ fun OpenSongDialog(controller: AppController, onDismiss: () -> Unit) {
         text = {
             Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 ClickableRow("Importer un fichier .h2song…", "Depuis le téléphone, une carte SD, Hydrogen sur PC…") {
-                    controller.promptOpenSong()
+                    guard(controller::promptOpenSong)
                     onDismiss()
                 }
                 ClickableRow("Importer un fichier MIDI…", "Chaque mesure devient un pattern") {
@@ -166,7 +167,7 @@ fun OpenSongDialog(controller: AppController, onDismiss: () -> Unit) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             ClickableRow(name) {
-                                controller.openSongFile(path)
+                                guard { controller.openSongFile(path) }
                                 onDismiss()
                             }
                         }

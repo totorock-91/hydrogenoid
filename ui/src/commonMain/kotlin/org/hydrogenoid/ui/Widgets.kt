@@ -305,7 +305,12 @@ fun <T> Dropdown(
                 .padding(horizontal = 8.dp),
             contentAlignment = Alignment.CenterStart,
         ) {
-            Text(label(selected) + "  ▾", fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            // Flèche hors du texte : toujours visible, même quand un nom long est tronqué
+            // (pas de weight : le menu est parfois dans une rangée de largeur non bornée).
+            Box(contentAlignment = Alignment.CenterStart) {
+                Text(label(selected), Modifier.padding(end = 18.dp), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("▾", Modifier.align(Alignment.CenterEnd), fontSize = 13.sp, maxLines = 1)
+            }
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             for (o in options) {

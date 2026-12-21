@@ -21,6 +21,7 @@ import java.io.File
  *   --version
  *   --selftest                         vérifie le moteur, les kits et l'export
  *   --render <chanson.h2song> <sortie.wav> [--rate 44100|48000] [--bits 16] [--tail 3] [--loops 1]
+ *            [--mode chanson|pattern]    chanson par défaut, comme l'export d'Hydrogen
  *   --to-midi <chanson.h2song> <sortie.mid>
  *   --kits-en-ligne                    liste des kits publiés sur hydrogen-music.org
  *   --installer-kit <nom>              télécharge, vérifie et installe un de ces kits
@@ -64,9 +65,15 @@ object Cli {
         bundledDirs = DesktopPaths.bundledKitDirs(),
     )
 
-    private fun renderSong(song: Song, songPath: String?, out: File, rate: Int, format: ExportFormat, tail: Float, loops: Int): Int {
+    /**
+     * Rendu WAV d'une chanson. Comme l'export d'Hydrogen, le mode chanson est utilisé dès que la
+     * séquence n'est pas vide (quel que soit le mode enregistré), sauf [patternMode].
+     */
+    internal fun renderSong(
+        song: Song, songPath: String?, out: File, rate: Int, format: ExportFormat, tail: Float, loops: Int,
+        patternMode: Boolean = false, repo: FileKitRepository = kits(),
+    ): Int {
         NativeLibrary.ensureLoaded { DesktopPaths.loadNativeLibrary() }
-        val repo = kits()
         val engine = NativeAudioEngine(rate)
         try {
             val report = engine.loadInstruments(song.instruments) { inst, ci, li ->
@@ -83,7 +90,7 @@ object Cli {
             }
             engine.setMaster(song.volume, song.masterLimiter)
             engine.setPatternSelection(listOf(0), true)
-            val mode = if (song.mode == PlaybackMode.SONG && song.sequence.isNotEmpty()) PlaybackMode.SONG else PlaybackMode.PATTERN
+            val mode = if (!patternMode && song.sequence.isNotEmpty()) PlaybackMode.SONG else PlaybackMode.PATTERN
             return engine.render(RenderRequest(out.absolutePath, rate, format, mode, loops, tail))
         } finally {
             engine.release()
@@ -101,9 +108,14 @@ object Cli {
             "32" -> ExportFormat.FLOAT32
             else -> ExportFormat.PCM16
         }
+        val patternMode = when (option(args, "--mode")) {
+            null, "chanson", "song" -> false
+            "pattern" -> true
+            else -> throw IllegalArgumentException("mode inconnu : ${option(args, "--mode")} (chanson ou pattern)")
+        }
         val rc = renderSong(
             song, input.absolutePath, output, rate, format,
-            option(args, "--tail")?.toFloatOrNull() ?: 3f, option(args, "--loops")?.toIntOrNull() ?: 1,
+            option(args, "--tail")?.toFloatOrNull() ?: 3f, option(args, "--loops")?.toIntOrNull() ?: 1, patternMode,
         )
         if (rc == 0) println("Écrit : ${output.absolutePath} (${output.length() / 1024} Kio)") else System.err.println("Échec du rendu (code $rc)")
         return if (rc == 0) 0 else 1

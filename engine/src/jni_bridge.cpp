@@ -3,6 +3,8 @@
 // Copyright (C) 2026 Hydrogenoid contributors. GPL-2.0-or-later.
 #include <jni.h>
 
+#include <algorithm>
+#include <cmath>
 #include <memory>
 #include <string>
 #include <vector>
@@ -21,6 +23,7 @@ struct Handle {
     std::unique_ptr<Engine> engine;
     std::unique_ptr<AudioDevice> device;
     int bufferFrames = 0;
+    std::string outputDevice;   // PC : nom du périphérique choisi ("" = celui du système)
 };
 
 struct KitBuilder {
@@ -161,7 +164,7 @@ ReverbParams unpackReverb(bool enabled, const std::vector<jfloat>& fv, size_t o)
 
 #define JNI_FN(ret, name) extern "C" JNIEXPORT ret JNICALL Java_org_hydrogenoid_core_engine_NativeBridge_##name
 
-JNI_FN(jint, nVersion)(JNIEnv*, jclass) { return 4; }
+JNI_FN(jint, nVersion)(JNIEnv*, jclass) { return 8; }
 
 JNI_FN(jlong, nCreate)(JNIEnv*, jclass, jint sampleRate, jint bufferFrames) {
     auto* h = new Handle();
@@ -183,7 +186,10 @@ JNI_FN(void, nDestroy)(JNIEnv*, jclass, jlong handle) {
 
 JNI_FN(jboolean, nStartAudio)(JNIEnv*, jclass, jlong handle) {
     Handle* h = H(handle);
-    if (!h->device) h->device = createAudioDevice(h->engine.get(), h->bufferFrames);
+    if (!h->device) {
+        h->device = createAudioDevice(h->engine.get(), h->bufferFrames);
+        if (!h->outputDevice.empty()) h->device->setOutputDevice(h->outputDevice);
+    }
     return h->device->start() ? JNI_TRUE : JNI_FALSE;
 }
 
@@ -275,7 +281,7 @@ JNI_FN(void, nKitCommit)(JNIEnv*, jclass, jlong handle, jlong builder) {
                 if (layer.sample == nullptr) {
                     ++silent;
                 } else if (unique.insert(layer.sample.get()).second) {
-                    bytes += static_cast<double>(layer.sample->frames) * (layer.sample->isStereo() ? 2 : 1) * sizeof(float);
+                    bytes += static_cast<double>(layer.sample->bytes());
                 }
             }
         }
@@ -338,6 +344,17 @@ JNI_FN(jint, nSongAddPattern)(JNIEnv* env, jclass, jlong builder, jint length, j
     return static_cast<jint>(b->song->patterns.size() - 1);
 }
 
+JNI_FN(void, nSongSetVelocityAutomation)(JNIEnv* env, jclass, jlong builder, jfloatArray xs, jfloatArray ys) {
+    auto* b = reinterpret_cast<SongBuilder*>(builder);
+    const auto x = floats(env, xs);
+    const auto y = floats(env, ys);
+    std::vector<std::pair<float, float>> points;
+    for (size_t k = 0; k < std::min(x.size(), y.size()); ++k) {
+        if (std::isfinite(x[k]) && std::isfinite(y[k])) points.emplace_back(x[k], y[k]);
+    }
+    b->song->setVelocityAutomation(points);
+}
+
 JNI_FN(void, nSongAddColumn)(JNIEnv* env, jclass, jlong builder, jintArray patterns, jfloat bpm) {
     auto* b = reinterpret_cast<SongBuilder*>(builder);
     SongColumn c;
@@ -357,7 +374,7 @@ JNI_FN(void, nSongDiscard)(JNIEnv*, jclass, jlong builder) { delete reinterpret_
 
 // ---- Transport ---------------------------------------------------------------------
 
-JNI_FN(void, nPlay)(JNIEnv*, jclass, jlong handle) { H(handle)->engine->play(); }
+JNI_FN(void, nPlay)(JNIEnv*, jclass, jlong handle, jint countInBars) { H(handle)->engine->play(countInBars); }
 JNI_FN(void, nStop)(JNIEnv*, jclass, jlong handle, jboolean rewind) { H(handle)->engine->stop(rewind == JNI_TRUE); }
 JNI_FN(void, nLocate)(JNIEnv*, jclass, jlong handle, jlong tick) { H(handle)->engine->locate(tick); }
 JNI_FN(void, nSetMode)(JNIEnv*, jclass, jlong handle, jint mode) {
@@ -376,13 +393,14 @@ JNI_FN(void, nSetGroove)(JNIEnv*, jclass, jlong handle, jfloat swing, jfloat hum
     H(handle)->engine->setGroove(swing, humanizeTime, humanizeVelocity);
 }
 
-// out: [playing, mode, tick, column, tickInColumn, bpm, cycleLength, clockLocked]
+// out: [playing, mode, tick, column, tickInColumn, bpm, cycleLength, clockLocked, countInBeats]
 JNI_FN(void, nTransport)(JNIEnv* env, jclass, jlong handle, jdoubleArray out) {
     const TransportInfo t = H(handle)->engine->transport();
-    const jdouble values[8] = {t.playing ? 1.0 : 0.0, static_cast<double>(t.mode), t.tick,
+    const jdouble values[9] = {t.playing ? 1.0 : 0.0, static_cast<double>(t.mode), t.tick,
                                static_cast<double>(t.column), t.tickInColumn, static_cast<double>(t.bpm),
-                               static_cast<double>(t.cycleLength), t.clockLocked ? 1.0 : 0.0};
-    env->SetDoubleArrayRegion(out, 0, std::min<jsize>(8, env->GetArrayLength(out)), values);
+                               static_cast<double>(t.cycleLength), t.clockLocked ? 1.0 : 0.0,
+                               static_cast<double>(t.countInBeats)};
+    env->SetDoubleArrayRegion(out, 0, std::min<jsize>(9, env->GetArrayLength(out)), values);
 }
 
 // ---- Mixer ---------------------------------------------------------------------------
@@ -458,6 +476,46 @@ JNI_FN(jint, nRender)(JNIEnv* env, jclass, jlong handle, jstring path, jint samp
     o.includeMetronome = includeMetronome == JNI_TRUE;
     o.stemsDir = toString(env, stemsDir);
     return H(handle)->engine->renderToFile(o);
+}
+
+JNI_FN(void, nSetInterpolation)(JNIEnv*, jclass, jlong handle, jint mode) {
+    H(handle)->engine->setInterpolation(static_cast<Interpolation>(std::min(4, std::max(0, static_cast<int>(mode)))));
+}
+
+// ---- Sortie audio : latence, tampon, périphérique ------------------------------------
+
+// out: [sampleRate, framesPerBurst, bufferFrames, capacityFrames, latencyMs]
+JNI_FN(void, nAudioInfo)(JNIEnv* env, jclass, jlong handle, jdoubleArray out) {
+    Handle* h = H(handle);
+    const AudioDeviceInfo i = h->device ? h->device->info() : AudioDeviceInfo{};
+    const jdouble values[5] = {static_cast<double>(i.sampleRate), static_cast<double>(i.framesPerBurst),
+                               static_cast<double>(i.bufferFrames), static_cast<double>(i.capacityFrames), i.latencyMs};
+    env->SetDoubleArrayRegion(out, 0, std::min<jsize>(5, env->GetArrayLength(out)), values);
+}
+
+JNI_FN(jboolean, nSetBufferFrames)(JNIEnv*, jclass, jlong handle, jint frames) {
+    Handle* h = H(handle);
+    h->bufferFrames = std::max(0, static_cast<int>(frames));
+    return (!h->device || h->device->setBufferFrames(h->bufferFrames)) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNI_FN(jobjectArray, nOutputDevices)(JNIEnv* env, jclass, jlong handle) {
+    Handle* h = H(handle);
+    const std::vector<std::string> names = h->device ? h->device->outputDevices() : std::vector<std::string>{};
+    jclass stringClass = env->FindClass("java/lang/String");
+    jobjectArray array = env->NewObjectArray(static_cast<jsize>(names.size()), stringClass, nullptr);
+    for (size_t k = 0; k < names.size(); ++k) {
+        jstring s = javaString(env, names[k]);
+        env->SetObjectArrayElement(array, static_cast<jsize>(k), s);
+        env->DeleteLocalRef(s);
+    }
+    return array;
+}
+
+JNI_FN(jboolean, nSetOutputDevice)(JNIEnv* env, jclass, jlong handle, jstring name) {
+    Handle* h = H(handle);
+    h->outputDevice = toString(env, name);
+    return (!h->device || h->device->setOutputDevice(h->outputDevice)) ? JNI_TRUE : JNI_FALSE;
 }
 
 // ---- Diagnostics ---------------------------------------------------------------------

@@ -52,6 +52,36 @@ public:
 
     int bufferFrames() const override { return bufferFrames_.load(); }
 
+    AudioDeviceInfo info() const override {
+        std::lock_guard<std::mutex> lock(mutex_);
+        AudioDeviceInfo i;
+        if (stream_ == nullptr) return i;
+        i.sampleRate = stream_->getSampleRate();
+        i.framesPerBurst = stream_->getFramesPerBurst();
+        i.bufferFrames = stream_->getBufferSizeInFrames();
+        i.capacityFrames = stream_->getBufferCapacityInFrames();
+        auto latency = stream_->calculateLatencyMillis();
+        i.latencyMs = latency ? latency.value() : 1000.0 * i.bufferFrames / std::max(1, i.sampleRate);
+        return i;
+    }
+
+    bool setBufferFrames(int frames) override {
+        std::lock_guard<std::mutex> lock(mutex_);
+        requestedBuffer_ = std::max(0, frames);
+        if (stream_ == nullptr) return true;   // appliqué à l'ouverture
+        const int burst = std::max(1, stream_->getFramesPerBurst());
+        const int wanted = requestedBuffer_ > 0 ? requestedBuffer_ : burst * 2;
+        auto result = stream_->setBufferSizeInFrames(std::max(burst, wanted));
+        if (!result) {
+            H2_LOGW("audio", "Tampon de %d trames refusé : %s", wanted, oboe::convertToText(result.error()));
+            return false;
+        }
+        bufferFrames_.store(result.value());
+        H2_LOGI("audio", "Tampon de sortie : %d trames (%.1f ms)%s", result.value(),
+                1000.0 * result.value() / std::max(1, stream_->getSampleRate()), requestedBuffer_ > 0 ? "" : " (automatique)");
+        return true;
+    }
+
     int xrunCount() const override {
         std::lock_guard<std::mutex> lock(mutex_);
         if (stream_ == nullptr || !stream_->isXRunCountSupported()) return -1;

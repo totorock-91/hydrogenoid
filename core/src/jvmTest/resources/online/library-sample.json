@@ -1,0 +1,22 @@
+{"version": "0.1.0", "created": "2026-05-27T21:16:12", "patternCount": 5, "songCount": 3, "drumkitCount": 0,
+ "patterns": [
+  {"type": "pattern", "name": "Rock 1", "url": "https://raw.githubusercontent.com/hydrogen-music/Song-and-pattern-repository/main/Patterns/gmkit/Rock 1.h2pattern",
+   "hash": "1111111111111111111111111111111111111111111111111111111111111111", "author": "Exemple", "description": "Rythme rock de base, charleston en croches", "size": 3808, "license": "GPL", "notes": 22},
+  {"type": "pattern", "name": "Bossa", "url": "https://raw.githubusercontent.com/hydrogen-music/Song-and-pattern-repository/main/Patterns/gmkit/Bossa.h2pattern",
+   "hash": "2222222222222222222222222222222222222222222222222222222222222222", "author": "Exemple", "description": "...", "size": 4120, "license": "GPL", "notes": 18},
+  {"type": "pattern", "name": "Shuffle", "url": "https://raw.githubusercontent.com/hydrogen-music/Song-and-pattern-repository/main/Patterns/gmkit/Shuffle.h2pattern",
+   "hash": "3333333333333333333333333333333333333333333333333333333333333333", "author": "Exemple", "size": 3950, "license": "GPL", "notes": 16},
+  {"type": "pattern", "name": "5-4 meter", "url": "https://raw.githubusercontent.com/hydrogen-music/Song-and-pattern-repository/main/Patterns/YamahaVintageKit/5-4 meter.h2pattern",
+   "hash": "4444444444444444444444444444444444444444444444444444444444444444", "author": "Exemple", "description": "Mesure à 5 temps (5/4)", "size": 4091, "license": "GPL", "notes": 15},
+  {"type": "pattern", "name": "Demo 1", "url": "https://raw.githubusercontent.com/hydrogen-music/Song-and-pattern-repository/main/Patterns/milo drums V1/Demo 1.h2pattern",
+   "hash": "5555555555555555555555555555555555555555555555555555555555555555", "author": "Exemple", "size": 5210, "license": "GPL", "notes": 23}
+ ],
+ "songs": [
+  {"type": "song", "name": "Bossa", "url": "https://raw.githubusercontent.com/hydrogen-music/Song-and-pattern-repository/main/Songs/Collection_exemple/Bossa.h2song",
+   "hash": "6666666666666666666666666666666666666666666666666666666666666666", "author": "Exemple", "description": "...", "size": 98000, "license": "CC-BY-SA", "patterns": 9},
+  {"type": "song", "name": "Funk", "url": "https://raw.githubusercontent.com/hydrogen-music/Song-and-pattern-repository/main/Songs/Collection_exemple/Funk.h2song",
+   "hash": "7777777777777777777777777777777777777777777777777777777777777777", "author": "Exemple", "size": 143181, "license": "CC-BY-SA", "patterns": 30},
+  {"type": "song", "name": "Waltz", "url": "https://raw.githubusercontent.com/hydrogen-music/Song-and-pattern-repository/main/Songs/Collection_exemple/Waltz.h2song",
+   "hash": "8888888888888888888888888888888888888888888888888888888888888888", "author": "Exemple", "size": 61000, "license": "CC-BY-SA", "patterns": 6}
+ ],
+ "drumkits": []}

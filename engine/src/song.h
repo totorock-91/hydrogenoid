@@ -2,6 +2,8 @@
 // Copyright (C) 2026 Hydrogenoid contributors. GPL-2.0-or-later.
 #pragma once
 
+#include <algorithm>
+#include <utility>
 #include <vector>
 
 #include "common.h"
@@ -61,6 +63,36 @@ struct Song {
     float humanizeVelocity = 0.0f;   // 0..1
     bool timelineEnabled = false;    // use the tempo markers of the columns
     long long lengthTicks = 0;
+    // Velocity automation of the song mode (Hydrogen's "velocity" AutomationPath,
+    // 0..1.5, default 1): x = column + position in the column (0..1), y = factor.
+    // Sorted by x, one point per x.
+    std::vector<std::pair<float, float>> velocityAutomation;
+
+    // Hydrogen's AutomationPath::get_value: 1 without points, the first (last) value
+    // before the first (after the last) point, linear in between.
+    float velocityFactorAt(float x) const {
+        const auto& p = velocityAutomation;
+        if (p.empty()) return 1.0f;
+        if (x <= p.front().first) return p.front().second;
+        if (x >= p.back().first) return p.back().second;
+        const auto hi = std::lower_bound(p.begin(), p.end(), x,
+                                         [](const std::pair<float, float>& a, float v) { return a.first < v; });
+        const auto lo = hi - 1;
+        const float d = (x - lo->first) / (hi->first - lo->first);
+        return lo->second + (hi->second - lo->second) * d;
+    }
+
+    // Points as read from the file: sorted, the last one wins for a repeated x
+    // (like std::map::operator[] in Hydrogen).
+    void setVelocityAutomation(const std::vector<std::pair<float, float>>& points) {
+        velocityAutomation.clear();
+        for (const auto& pt : points) {
+            auto it = std::lower_bound(velocityAutomation.begin(), velocityAutomation.end(), pt.first,
+                                       [](const std::pair<float, float>& a, float v) { return a.first < v; });
+            if (it != velocityAutomation.end() && it->first == pt.first) it->second = pt.second;
+            else velocityAutomation.insert(it, pt);
+        }
+    }
 
     void finalize() {
         long long start = 0;

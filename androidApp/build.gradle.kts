@@ -48,7 +48,10 @@ android {
 
     buildTypes {
         getByName("release") {
-            isMinifyEnabled = false
+            // R8 : code optimisé et réduit (APK deux fois plus léger), ressources inutiles retirées.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfigs.findByName("release")?.let { signingConfig = it }
         }
     }
@@ -78,6 +81,7 @@ dependencies {
     implementation(project(":core"))
     implementation(project(":ui"))
     implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.core)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.oboe)
 }

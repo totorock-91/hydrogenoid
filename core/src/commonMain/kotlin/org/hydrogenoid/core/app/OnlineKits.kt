@@ -118,3 +118,112 @@ interface OnlineKitService {
     /** Supprime les fichiers temporaires laissés par [download]. */
     fun cleanup(source: ImportSource)
 }
+
+// ---------------------------------------------------------------- Patterns et chansons en ligne
+
+/** Comparaison de noms de kits : casse et ponctuation ignorées, anciens noms reconnus. */
+object KitNames {
+    /** « GMkit » est l'ancien nom de GMRockKit (mêmes instruments, même numérotation). */
+    private val ALIASES = mapOf("gmkit" to "gmrockkit")
+
+    fun normalize(name: String): String =
+        name.lowercase().filter { it.isLetterOrDigit() }.let { ALIASES[it] ?: it }
+
+    fun same(a: String, b: String): Boolean = a.isNotBlank() && b.isNotBlank() && normalize(a) == normalize(b)
+}
+
+enum class OnlineItemKind { PATTERN, SONG }
+
+/** Pattern ou chanson partagé par les utilisateurs d'Hydrogen (dépôt « Song-and-pattern-repository »). */
+data class OnlineLibraryItem(
+    val kind: OnlineItemKind,
+    val name: String,
+    val url: String,
+    /** Empreinte SHA-256 du fichier (hexadécimal), vide si l'index n'en donne pas. */
+    val sha256: String = "",
+    val sizeBytes: Long = 0,
+    val author: String = "",
+    val description: String = "",
+    val license: String = "",
+    /** Dossier du dépôt : kit prévu (patterns) ou collection (chansons). */
+    val folder: String = "",
+    /** Patterns : nombre de notes ; chansons : nombre de patterns. */
+    val count: Int = 0,
+) {
+    /** Nom du fichier, tiré de l'adresse. */
+    val fileName: String
+        get() = OnlineLibraryParser.decodePath(url.substringBefore('?').substringAfterLast('/'))
+}
+
+data class OnlineLibrary(
+    val patterns: List<OnlineLibraryItem>,
+    val songs: List<OnlineLibraryItem>,
+    /** Adresse d'où vient la liste. */
+    val source: String,
+    /** Date de mise à jour de la liste (horloge murale, ms), 0 si inconnue. */
+    val fetchedAtMs: Long = 0,
+    /** Liste lue dans le cache local (pas de réseau). */
+    val fromCache: Boolean = false,
+)
+
+/** Lecture de l'index JSON du dépôt de patterns et de chansons d'Hydrogen (Hydrogen 2.0). */
+object OnlineLibraryParser {
+    /** Renvoie (patterns, chansons), triés par dossier puis par nom. */
+    fun parse(text: String): Pair<List<OnlineLibraryItem>, List<OnlineLibraryItem>> {
+        val root = Json.parse(text.trimStart('\uFEFF', ' ', '\n', '\r', '\t')) as? Map<*, *>
+            ?: throw IllegalArgumentException("Index JSON inattendu")
+        fun items(key: String, kind: OnlineItemKind, countKey: String) =
+            (root[key] as? List<*>).orEmpty().mapNotNull { entry ->
+                val m = entry as? Map<*, *> ?: return@mapNotNull null
+                fun str(k: String) = (m[k] as? String)?.trim().orEmpty()
+                fun num(k: String) = (m[k] as? Double)?.toLong() ?: 0L
+                val url = str("url")
+                val name = str("name").ifEmpty { decodePath(url.substringAfterLast('/')).substringBeforeLast('.') }
+                if (name.isEmpty() || !(url.startsWith("https://") || url.startsWith("http://"))) return@mapNotNull null
+                val segments = url.substringBefore('?').split('/')
+                OnlineLibraryItem(
+                    kind = kind, name = OnlineKitIndexParser.fixMojibake(name), url = url,
+                    sha256 = str("hash").lowercase().takeIf { h -> h.length == 64 && h.all { it in '0'..'9' || it in 'a'..'f' } }.orEmpty(),
+                    sizeBytes = num("size"),
+                    author = OnlineKitIndexParser.cleanText(str("author")),
+                    description = OnlineKitIndexParser.cleanText(str("description")).takeUnless { it == "..." }.orEmpty(),
+                    license = OnlineKitIndexParser.cleanText(str("license")),
+                    folder = segments.getOrNull(segments.size - 2)?.let { decodePath(it).replace('_', ' ') }
+                        ?.takeUnless { it.equals("unknown", ignoreCase = true) }.orEmpty(),
+                    count = num(countKey).toInt(),
+                )
+            }.sortedWith(compareBy({ it.folder.lowercase() }, { it.name.lowercase() }))
+        return items("patterns", OnlineItemKind.PATTERN, "notes") to items("songs", OnlineItemKind.SONG, "patterns")
+    }
+
+    /** « 5-4%20meter.h2pattern » → « 5-4 meter.h2pattern » (UTF-8). */
+    fun decodePath(s: String): String {
+        if ('%' !in s) return s
+        val out = ArrayList<Byte>(s.length)
+        var i = 0
+        while (i < s.length) {
+            val c = s[i]
+            if (c == '%' && i + 2 < s.length) {
+                val v = s.substring(i + 1, i + 3).toIntOrNull(16)
+                if (v != null) {
+                    out += v.toByte()
+                    i += 3
+                    continue
+                }
+            }
+            c.toString().encodeToByteArray().forEach { out += it }
+            i++
+        }
+        return out.toByteArray().decodeToString()
+    }
+}
+
+/** Accès réseau aux patterns et chansons en ligne (implémenté sur la JVM : Android et PC). */
+interface OnlineLibraryService {
+    /** Télécharge la liste à jour (et la met en cache). Bloquant : hors du fil de l'interface. */
+    fun fetchLibrary(): OnlineLibrary
+    /** Dernière liste téléchargée, ou null. */
+    fun cachedLibrary(): OnlineLibrary?
+    /** Télécharge un pattern ou une chanson (petit fichier) ; taille et empreinte vérifiées. Bloquant. */
+    fun downloadItem(item: OnlineLibraryItem): ByteArray
+}

@@ -228,17 +228,29 @@ class FileStorage(private val root: File, cacheDir: File? = null) : Storage {
         atomicWrite(settingsFile) { f -> f.writer(Charsets.UTF_8).use { p.store(it, "Hydrogenoid") } }
     }
 
-    /** Écrit dans un fichier temporaire puis le renomme : jamais de fichier à moitié écrit. */
+    /**
+     * Écrit dans un fichier temporaire unique puis le renomme : jamais de fichier à moitié écrit.
+     * Les écritures d'un même fichier passent l'une après l'autre : deux réglages changés coup sur
+     * coup écrivaient avant dans le même temporaire, et la seconde écriture pouvait effacer le fichier.
+     */
     private fun atomicWrite(target: File, write: (File) -> Unit) {
-        target.parentFile?.mkdirs()
-        val tmp = File(target.parentFile, ".${target.name}.tmp")
-        write(tmp)
-        if (!tmp.renameTo(target)) {
-            target.delete()
-            if (!tmp.renameTo(target)) {
-                tmp.copyTo(target, overwrite = true)
-                tmp.delete()
+        val dir = target.absoluteFile.parentFile
+        dir?.mkdirs()
+        synchronized(writeLocks.computeIfAbsent(target.absolutePath) { Any() }) {
+            val tmp = File.createTempFile(".${target.name}.", ".tmp", dir)
+            try {
+                write(tmp)
+                if (!tmp.renameTo(target)) {
+                    // Windows : renameTo ne remplace pas un fichier existant.
+                    target.delete()
+                    if (!tmp.renameTo(target)) tmp.copyTo(target, overwrite = true)
+                }
+            } finally {
+                tmp.delete()   // sans effet après un renommage réussi
             }
         }
     }
 }
+
+/** Un verrou par fichier écrit (chemin absolu), partagé par toutes les instances. */
+private val writeLocks = java.util.concurrent.ConcurrentHashMap<String, Any>()

@@ -430,3 +430,118 @@ Résultat (2026-12-21) :
   8 conflits à résoudre (README et `app/`) et renumérotation de la nôtre en 0.5.0.
 - Fork : description et mots-clés ajoutés (drum-machine, hydrogen, sequencer, drumkit, midi, android,
   linux, windows, kotlin-multiplatform, compose-multiplatform, audio-engine, oboe).
+
+---
+
+## 2026-12-21 — Feuille de route et premiers gains de performance
+
+> pour notre projet, que peut on faire de plus pour l'améliorer et le rendre plus efficace,
+> performant, et fonctionnel ? … fais les deux
+
+Feuille de route : tickets activés sur le fork, 9 étiquettes, **20 tickets** (#1 à #20) : test sur
+le vrai matériel, émulateur Android dans la CI, performance (R8, dénormaux, 16 bits, interface),
+fonctions (arrière-plan Android, décompte, latence, patterns et chansons en ligne, DR-101), gros
+chantiers, outillage, collaboration avec blgms ; `docs/feuille-de-route.md` les reprend avec leur lien.
+
+Travail sur la branche `ameliorations` (pour ne pas gonfler la PR #3 avec des essais), PR interne
+au fork #21 vers `refonte-multiplateforme` :
+
+- **16 bits** (#5) : échantillons 16 bits gardés en `int16_t`, convertis à la lecture par le même
+  facteur que dr_wav (1/32768) ; GMRockKit 10,5 Mo au lieu de 20,9 Mo, TR-808 0,4 au lieu de 0,8 ;
+  kits 24 bits inchangés. Rendus de référence (démo GM en 44,1 kHz/16 bits et 48 kHz/24 bits, démo
+  TR-808 en FLAC) **identiques à l'octet près** avant et après.
+- **Dénormaux** (#4) : garde FTZ/DAZ (x86) ou FZ (ARM) pendant tout le rendu ; test dédié.
+- **R8** (#3) : code 25 Mo → 2,5 Mo, APK 26,9 → 18,8 Mo ; les 44 méthodes JNI gardent leur nom.
+  Le reste de l'APK : kit GMRockKit (10,8 Mo, gardé en WAV pour rester compatible avec Hydrogen)
+  et moteur natif pour trois processeurs.
+- **Interface** (#6) : le champ `lastMidiNote`, jamais lu, mettait à jour l'état global à chaque
+  note ; supprimé, test « une note sans enregistrement ne touche pas l'état ».
+- **CI** (#16, #2) : actions à jour (checkout v7, setup-java v6, upload-artifact v7,
+  download-artifact v8) ; APK release signé avec une clé de test jetable, puis job
+  « émulateur Android 13 » : installation, démarrage, 2 000 frappes aléatoires (réseau coupé),
+  logcat et captures d'écran en artefacts.
+- Tests locaux : moteur 63 vérifications, cœur 21, PC 13, tous au vert.
+
+---
+
+## 2026-12-21 — Suite de la feuille de route : DR-101, décompte, lecture écran éteint, latence
+
+> reçu merci, une fois fais tu pourras continuer sur les autres points
+> reprends tout ce que tu faisais avant de t'arrêter
+
+- **Premier passage dans l'émulateur** : échec, mais faux positif. Le lanceur Google et un service
+  système de l'émulateur plantaient d'eux-mêmes, et la navigation par gestes sortait le test de
+  l'appli. Hydrogenoid, lui, démarrait bien (AAudio 48 kHz, tampon 1 920 trames, kits 10,5 Mo,
+  aucun plantage ni blocage). Script corrigé : seuls les plantages de Hydrogenoid comptent, 4 séries
+  de 500 frappes avec relance, écran de Pixel 5. Passage suivant : **vert**, 2 000 frappes, 0 plantage.
+- Écran de 320 dp (vu dans l'émulateur) : TAP était coupé → barre de transport compacte sous
+  380 dp. Android : les alertes mémoire distinguent la mémoire faible de la mise en arrière-plan.
+- **DR-101** (#11) : action de pad « Jouer un pattern choisi ».
+- **Décompte** (#8) : moteur version 5, décompte calé à l'échantillon près (un clic par temps,
+  accent sur le premier), seulement quand l'enregistrement est armé ; nouvel écran **Préférences**
+  (0, 1 ou 2 mesures). Test : 4 clics à 120 BPM, première note pile à 96 000 trames.
+- Interruption (limite d'usage) : les fichiers temporaires de la session avaient disparu. Les
+  scripts de génération des guides HTML/PDF sont maintenant **dans le dépôt** (`tools/docs/`) ;
+  le PDF régénéré est identique au précédent.
+- **Lecture écran éteint sur Android** (#7) : service de premier plan « lecture » avec notification
+  (bouton Arrêter) et verrou de veille pendant la lecture, pour que MIUI ne coupe pas une prise ;
+  touches média (casque Bluetooth) ; « garder l'écran allumé » devient un réglage. Vérifié dans
+  l'émulateur : le service démarre avec la lecture et s'arrête avec elle.
+- **Latence** (#9) : moteur version 6 ; Préférences › Sortie audio affiche la latence estimée et
+  les décrochages ; tampon réglable (en direct sur Android, sortie rouverte sur PC) ; choix du
+  périphérique de sortie sur PC. Essayé sur la vraie sortie du PC (PulseAudio) : 3 sorties listées,
+  bascule et retour, repli sur la sortie du système si le nom n'existe plus, latence 16 ms.
+- **Bug trouvé par le nouveau test** (antérieur) : deux réglages changés coup sur coup écrivaient
+  dans le même fichier temporaire, et la seconde écriture pouvait **effacer le fichier de réglages**
+  (même risque pour la sauvegarde automatique). Corrigé : temporaire unique, verrou par fichier,
+  écritures des réglages en série et dans l'ordre ; test de 200 écritures simultanées (il échouait
+  sur l'ancien code).
+- Menus déroulants : la flèche reste visible quand un nom long est tronqué. Une première version
+  vidait le menu des patterns sur téléphone : vu sur les captures et corrigé avant le commit.
+- Tests locaux : moteur 72 vérifications, cœur 22, PC 15, au vert ; CI du fork au vert.
+- **Patterns et chansons en ligne** (#10) : la bibliothèque partagée d'Hydrogen (index du dépôt
+  « Song-and-pattern-repository » sur GitHub : 283 patterns, 26 chansons), recherche, patterns
+  du kit de la chanson en tête, « Ajouter » ou « Ouvrir », empreinte SHA-256 vérifiée. Essayé
+  sur le vrai dépôt : **309 fichiers sur 309** téléchargés avec la bonne empreinte et lus ; les
+  26 chansons utilisent GMRockKit (fourni). 273 patterns indiquent « GMkit », l'ancien nom de
+  GMRockKit : reconnu comme le même kit. Les `.h2pattern` d'Hydrogen 0.9 à 1.1 donnent
+  maintenant leur kit (`<pattern_for_drumkit>`).
+- **Confirmation avant de remplacer une chanson modifiée** (nouvelle chanson, ouverture) :
+  « Nouvelle chanson » perdait jusque-là les modifications sans prévenir. Enregistrer / Ne pas
+  enregistrer / Annuler ; rien n'est remplacé si l'enregistrement échoue.
+- CI : un échec du job PC venait d'un téléchargement raté du plugin Kotlin chez Gradle (passager) ;
+  le run suivant est vert, émulateur compris (service de lecture vérifié).
+- **Automation de vélocité** (#14), d'après le code source d'Hydrogen 1.2.7 : courbe par colonne
+  appliquée aux notes du mode chanson, à l'export WAV et MIDI. Hydrogen a un test fonctionnel
+  sur ce point (une chanson et son rendu de référence) : **notre rendu passe son critère à
+  l'identique** (même nombre de trames, 0 échantillon hors de ±1 sur 400 912), après avoir aligné
+  la fin des exports sur la règle d'Hydrogen (tampons de 1 024 trames, 200 trames de silence).
+  Ses fichiers MIDI de référence contiennent une vélocité de 129, invalide : bornée à 127 chez
+  nous. Ces références sont maintenant rejouées à chaque test (`HydrogenReferenceTest`).
+- En comparant aussi le test `test_adsr` d'Hydrogen : longueur identique, 0,25 première seconde
+  identique, puis des écarts à partir du charleston ouvert (attaque, relâchement, couches qui se
+  chevauchent). Ticket **#22** ouvert avec la méthode de reproduction.
+- Tests locaux : moteur 83 vérifications, cœur 23, PC 19 (dont 2 contre les références
+  d'Hydrogen), au vert.
+- **Robustesse** (#18) : nouveau programme de test du moteur. Il envoie des milliers de fichiers
+  WAV, FLAC et Ogg abîmés aux décodeurs, puis bombarde le moteur de commandes depuis un fil
+  « interface » pendant le rendu audio, avec un troisième fil qui lit le journal. Lancé sous
+  AddressSanitizer + UBSan (8 000 fichiers abîmés : aucune erreur mémoire) et ThreadSanitizer
+  (48 516 commandes croisées avec le fil audio : **aucun accès concurrent**, le moteur sans
+  verrou tient). Ce que ça a trouvé, et qui est corrigé :
+  - le **clic du métronome** (décompte compris) était ajouté *après* le limiteur : sur un passage
+    fort, la sortie montait à 1,37 et écrêtait la sortie analogique, donc la prise vers le
+    DP-008EX ;
+  - un débordement d'entier dans le décodeur FLAC tiers sur un fichier abîmé (sans danger en
+    pratique) : les décodeurs sont compilés avec `-fwrapv` ;
+  - côté Kotlin, 2 700 fichiers abîmés (.h2song, .h2pattern, drumkit.xml, MIDI, index en ligne) :
+    aucun blocage, mais le lecteur MIDI lisait hors du fichier sur une longueur de bloc géante,
+    maintenant refusée proprement.
+  Nouveau job de CI « Moteur sous sanitizers » à chaque push.
+- **#22 (en cours)** : l'écart sur `test_adsr` vient surtout de l'interpolation. Hydrogen 1.2.7
+  interpole en linéaire par défaut, nous en Hermite. Les cinq modes d'Hydrogen sont maintenant
+  repris à l'identique, linéaire par défaut, au choix dans les Préférences. À 48 kHz, le début
+  de `test_adsr` passe de 23 305 à 98 échantillons hors ±1. Reste une bizarrerie de l'ADSR
+  d'Hydrogen (l'enveloppe avance aussi sur les trames du tampon audio d'avant la note) : non
+  reproduite pour l'instant.
+

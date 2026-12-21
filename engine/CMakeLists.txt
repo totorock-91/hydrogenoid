@@ -12,6 +12,8 @@ if(NOT CMAKE_BUILD_TYPE)
 endif()
 
 option(H2_BUILD_TESTS "Build the engine test program (desktop only)" OFF)
+# H2_SANITIZE=address (ASan + UBSan) ou thread (TSan) : tests sous sanitizers (CI).
+set(H2_SANITIZE "" CACHE STRING "Sanitizers des tests : address, thread ou vide")
 
 set(H2_CORE_SOURCES
     src/engine.cpp
@@ -20,6 +22,15 @@ set(H2_CORE_SOURCES
     src/wav_writer.cpp
     src/decoders.c
 )
+
+# Décodeurs tiers (dr_wav, dr_flac, stb_vorbis) : sur un fichier corrompu, des sommes d'entiers
+# signés peuvent déborder (trouvé par le fuzzing sous UBSan). -fwrapv rend ce débordement défini
+# (bouclage : un son faux, sans plus) au lieu d'un comportement indéfini exploité par l'optimiseur.
+set(H2_DECODER_FLAGS -fwrapv)
+if(H2_SANITIZE STREQUAL "address")
+    list(APPEND H2_DECODER_FLAGS -fno-sanitize=signed-integer-overflow)
+endif()
+set_source_files_properties(src/decoders.c PROPERTIES COMPILE_OPTIONS "${H2_DECODER_FLAGS}")
 
 if(ANDROID)
     add_library(h2engine SHARED ${H2_CORE_SOURCES} src/jni_bridge.cpp src/audio_device_oboe.cpp)
@@ -60,9 +71,26 @@ else()
     endif()
 
     if(H2_BUILD_TESTS)
-        add_executable(h2engine_tests tests/engine_tests.cpp ${H2_CORE_SOURCES})
-        target_include_directories(h2engine_tests PRIVATE src)
-        target_link_libraries(h2engine_tests PRIVATE pthread m)
-        target_compile_options(h2engine_tests PRIVATE -O2 -Wall -Wno-unused-function)
+        set(H2_TEST_FLAGS -O2 -Wall -Wno-unused-function)
+        set(H2_TEST_LINK "")
+        if(H2_SANITIZE STREQUAL "address")
+            set(H2_TEST_FLAGS -O1 -g -Wall -Wno-unused-function -fno-omit-frame-pointer
+                -fsanitize=address,undefined -fno-sanitize-recover=undefined)
+            set(H2_TEST_LINK -fsanitize=address,undefined)
+        elseif(H2_SANITIZE STREQUAL "thread")
+            set(H2_TEST_FLAGS -O1 -g -Wall -Wno-unused-function -fsanitize=thread)
+            set(H2_TEST_LINK -fsanitize=thread)
+        endif()
+        foreach(t h2engine_tests h2engine_robustness)
+            if(t STREQUAL "h2engine_tests")
+                add_executable(${t} tests/engine_tests.cpp ${H2_CORE_SOURCES})
+            else()
+                add_executable(${t} tests/robustness_tests.cpp ${H2_CORE_SOURCES})
+            endif()
+            target_include_directories(${t} PRIVATE src)
+            target_link_libraries(${t} PRIVATE pthread m)
+            target_compile_options(${t} PRIVATE ${H2_TEST_FLAGS})
+            target_link_options(${t} PRIVATE ${H2_TEST_LINK})
+        endforeach()
     endif()
 endif()

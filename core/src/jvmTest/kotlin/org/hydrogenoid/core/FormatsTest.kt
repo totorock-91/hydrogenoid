@@ -174,7 +174,11 @@ class FormatsTest {
             assertTrue(p.pattern.notes.isNotEmpty(), f.name)
             val again = H2PatternFormat.parse(H2PatternFormat.write(p))
             assertEquals(p.pattern, again.pattern, f.name)
+            assertEquals(p.drumkitName, again.drumkitName, f.name)
         }
+        // Ancien format (Hydrogen 0.9 à 1.1, celui des patterns partagés) : kit dans <pattern_for_drumkit>.
+        assertEquals("Millo-Drums_v.1", H2PatternFormat.parse(resource("patterns").resolve("legacy_pattern.h2pattern").readText()).drumkitName)
+        assertEquals("GMRockKit", H2PatternFormat.parse(resource("patterns").resolve("pat.h2pattern").readText()).drumkitName)
     }
 
     @Test

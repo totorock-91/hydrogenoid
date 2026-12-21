@@ -30,10 +30,17 @@ dans `.github/workflows/build.yml`.
 ```sh
 ./gradlew :core:jvmTest :desktopApp:test     # formats, contrôleur, DR-101 simulée, kits en ligne (serveur local)
 cmake -S engine -B build/et -G Ninja -DH2_BUILD_TESTS=ON && cmake --build build/et && build/et/h2engine_tests /tmp
+build/et/h2engine_robustness resources/drumkits/TR808EmulationKit/808_Clap.flac   # fichiers abîmés + stress des fils
 ./gradlew :desktopApp:test --tests '*ScreenshotTool*' -Ph2.screenshots=/tmp/captures   # captures d'écran sans écran
 ```
 
+Sous sanitizers : ajouter `-DH2_SANITIZE=address` (ASan + UBSan) ou `-DH2_SANITIZE=thread` (TSan) à
+la commande CMake. `HydrogenReferenceTest` rejoue un test fonctionnel d'Hydrogen 1.2.7 (rendu
+identique à ±1 à sa référence) : tout changement du moteur doit le garder vert.
+
 Sans JDK (pas de `JAVA_HOME`), CMake ne construit que les tests du moteur, pas la bibliothèque JNI.
+La CI GitHub fait tout cela à chaque push, et lance en plus l'APK release dans un émulateur Android 13
+(`.github/scripts/android-smoke-test.sh` : démarrage, frappes aléatoires, journal et captures).
 
 ## 4. Déboguer avec le journal de session
 
@@ -58,6 +65,8 @@ PC `~/.local/share/hydrogenoid/logs/`, Android `files/logs/` (menu ☰ › Journ
 - Formats Hydrogen : `core/format/` ; chaque écart avec Hydrogen est commenté et testé.
 
 ## 6. Contribuer
+
+Les prochaines étapes sont dans `docs/feuille-de-route.md`, avec un ticket pour chacune.
 
 Une branche par sujet, des commits courts, `./gradlew :core:jvmTest :desktopApp:test` au vert, une
 ligne dans `CHANGELOG.md`. Interface et textes en français. Licence GPLv2+ (comme Hydrogen).

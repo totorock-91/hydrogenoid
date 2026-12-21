@@ -18,6 +18,8 @@ data class TransportState(
     val cycleLength: Int = 192,
     /** Le tempo suit une horloge MIDI externe. */
     val clockLocked: Boolean = false,
+    /** Temps restants du décompte avant le départ (0 : pas de décompte en cours). */
+    val countInBeats: Int = 0,
 )
 
 /** Niveaux crête par instrument (gauche, droite) et réduction de gain du compresseur. */
@@ -26,6 +28,29 @@ class MeterFrame(val peaksL: FloatArray, val peaksR: FloatArray, val gainReducti
 data class LoadReport(val missingSamples: List<String>, val loadedLayers: Int)
 
 enum class ExportFormat(val bits: Int) { PCM16(16), PCM24(24), FLOAT32(32) }
+
+/**
+ * Interpolation des notes transposées ou rééchantillonnées (échantillons à 44,1 kHz joués à
+ * 48 kHz…) : les cinq méthodes d'Hydrogen, dans le même ordre ; linéaire par défaut, comme Hydrogen.
+ */
+enum class Interpolation(val label: String) {
+    LINEAR("Linéaire (comme Hydrogen)"),
+    COSINE("Cosinus"),
+    THIRD("Cubique « third »"),
+    CUBIC("Cubique"),
+    HERMITE("Hermite (plus fidèle aux aigus)"),
+}
+
+/** État de la sortie audio : taille des tampons et latence estimée. */
+data class AudioInfo(
+    val sampleRate: Int,
+    /** Android : rafale matérielle ; PC : période. */
+    val framesPerBurst: Int,
+    val bufferFrames: Int,
+    val capacityFrames: Int,
+    /** Latence de sortie estimée en millisecondes, -1 si inconnue. */
+    val latencyMs: Double,
+)
 
 /** Message du moteur natif pour le journal de session. */
 data class EngineLogLine(val level: Int, val tag: String, val message: String)
@@ -83,7 +108,8 @@ interface AudioEngine {
     /** Charge les patterns, la séquence et le tempo de la chanson. */
     fun loadSong(song: Song)
 
-    fun play()
+    /** [countInBars] > 0 : autant de mesures de clics avant le départ, calé à l'échantillon près. */
+    fun play(countInBars: Int = 0)
     fun stopTransport(rewind: Boolean)
     fun locate(tick: Long)
     fun setMode(mode: PlaybackMode)
@@ -113,4 +139,14 @@ interface AudioEngine {
     /** Messages du moteur en attente (journal de session). */
     fun pollLogs(): List<EngineLogLine> = emptyList()
     fun stats(): EngineStats? = null
+
+    /** Sortie audio : tampons et latence (null si pas de sortie ouverte). */
+    fun audioInfo(): AudioInfo? = null
+    /** Interpolation des notes transposées ou rééchantillonnées. */
+    fun setInterpolation(mode: Interpolation) {}
+    /** Tampon de sortie en trames, 0 = automatique. */
+    fun setBufferFrames(frames: Int): Boolean = false
+    /** PC : périphériques de sortie disponibles, et celui à utiliser ("" = celui du système). */
+    fun outputDevices(): List<String> = emptyList()
+    fun setOutputDevice(name: String): Boolean = false
 }

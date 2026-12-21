@@ -39,6 +39,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 /**
@@ -89,14 +90,29 @@ private class TestPlatform(private val dir: File) : PlatformServices {
 private class OfflineEngine(private val inner: NativeAudioEngine) : AudioEngine by inner {
     val triggers: MutableList<Pair<Int, Float>> = Collections.synchronizedList(mutableListOf())
     @Volatile var playCalls = 0
-    override fun start(): Boolean = true
     override fun trigger(index: Int, velocity: Float) {
         triggers += index to velocity
         inner.trigger(index, velocity)
     }
-    override fun play() {
+    @Volatile var lastCountIn = -1
+    override fun play(countInBars: Int) {
         playCalls++
-        inner.play()
+        lastCountIn = countInBars
+        inner.play(countInBars)
+    }
+    /** Réglages de sortie reçus, dans l'ordre (« start » marque l'ouverture de la sortie). */
+    val outputCalls: MutableList<String> = Collections.synchronizedList(mutableListOf())
+    override fun setBufferFrames(frames: Int): Boolean {
+        outputCalls += "tampon $frames"
+        return inner.setBufferFrames(frames)
+    }
+    override fun setOutputDevice(name: String): Boolean {
+        outputCalls += "sortie $name"
+        return inner.setOutputDevice(name)
+    }
+    override fun start(): Boolean {
+        outputCalls += "start"
+        return true
     }
 }
 
@@ -250,6 +266,25 @@ class AudioDeviceSmokeTest {
             println("Sortie audio : ok=$ok — ${engine.description()}")
             Thread.sleep(300)
             assertTrue(engine.cpuLoad() < 0.5f)
+            if (!ok) return
+            val info = assertNotNull(engine.audioInfo())
+            println("Latence estimée : ${info.latencyMs} ms — $info")
+            assertTrue(info.latencyMs > 0 && info.bufferFrames > 0)
+            val devices = engine.outputDevices()
+            println("Sorties : $devices")
+            // Tampon plus grand : la sortie est rouverte et continue de tourner.
+            assertTrue(engine.setBufferFrames(1024))
+            Thread.sleep(200)
+            assertTrue(engine.isRunning)
+            println("Avec 1024 trames : ${engine.audioInfo()}")
+            // Sortie inconnue : repli sur celle du système, toujours ouverte.
+            assertTrue(engine.setOutputDevice("Sortie qui n'existe pas"))
+            assertTrue(engine.isRunning)
+            devices.firstOrNull()?.let { assertTrue(engine.setOutputDevice(it)) }
+            assertTrue(engine.setOutputDevice(""))
+            assertTrue(engine.isRunning)
+            Thread.sleep(200)
+            println(engine.pollLogs().joinToString("\n") { "  [${it.tag}] ${it.message}" })
         } finally {
             engine.stop()
             engine.release()
@@ -314,9 +349,12 @@ class Dr101AndOnlineKitsTest {
         assertEquals("DR-101 MIDI 1", controller.state.value.midiConnected)
 
         // Sans apprentissage : règle d'Hydrogen (note 38 = Snare, 3e instrument du GMRockKit).
+        val before = controller.state.value
         platform.send(0x99, 38, 100)
         settle(200)
         assertEquals(2 to 100 / 127f, engine.triggers.last())
+        // Jouer sans enregistrer ne modifie pas l'état global : l'interface n'est pas redessinée.
+        assertSame(before, controller.state.value)
 
         // Apprentissage des 16 pads réglés en « User Map » (notes 60 à 75).
         onMain { controller.startPadLearn() }
@@ -351,12 +389,27 @@ class Dr101AndOnlineKitsTest {
         assertEquals(plays + 1, engine.playCalls)
         assertTrue(engine.triggers.isEmpty(), "un pad d'action ne joue pas de son")
 
+        // Pad 15 = jouer le 2e pattern : passage en mode pattern, sélection, lecture.
+        onMain {
+            controller.addPattern()
+            controller.selectPattern(0)
+            controller.setMode(PlaybackMode.SONG)
+            controller.setPadPattern(14, 1)
+        }
+        val playsBefore = engine.playCalls
+        platform.send(0x99, 74, 100)
+        settle(200)
+        assertEquals(1, controller.state.value.selectedPattern)
+        assertEquals(PlaybackMode.PATTERN, controller.state.value.song.mode)
+        assertEquals(playsBefore + 1, engine.playCalls)
+
         // Moniteur : notes comptées, pas d'horloge.
         settle(400)
         val monitor = controller.midiMonitor.value
         assertTrue(monitor.notes >= 4, "notes ${monitor.notes}")
         assertEquals(0L, monitor.clockPulses)
-        assertTrue(monitor.events.first().text.contains("Lecture / pause"), monitor.events.first().text)
+        assertTrue(monitor.events.first().text.contains("Jouer un pattern choisi (pad 15)"), monitor.events.first().text)
+        assertTrue(monitor.events.any { it.text.contains("Lecture / pause (pad 16)") })
 
         // Réglages enregistrés.
         settle(300)
@@ -385,6 +438,51 @@ class Dr101AndOnlineKitsTest {
     }
 
     @Test
+    fun countInOnlyForRecordedTakes() {
+        val controller = newController()
+        // Simple lecture : pas de décompte (rien en trop vers l'enregistreur).
+        onMain { controller.togglePlay() }
+        assertEquals(0, engine.lastCountIn)
+        // Enregistrement armé : une mesure par défaut, puis le réglage choisi.
+        onMain {
+            controller.toggleRecording()
+            controller.togglePlay()
+        }
+        assertEquals(1, engine.lastCountIn)
+        onMain {
+            controller.setCountInBars(2)
+            controller.togglePlay()
+        }
+        assertEquals(2, engine.lastCountIn)
+        settle(300)
+        assertEquals("2", FileStorage(data).loadSettings()["record.countIn"])
+    }
+
+    @Test
+    fun audioOutputSettingsAreAppliedBeforeOpeningAndKept() {
+        val first = newController()
+        assertEquals(listOf("start"), engine.outputCalls, "rien d'imposé à la sortie par défaut")
+        onMain {
+            first.setAudioBufferFrames(256)
+            first.setAudioOutputDevice("Carte USB")
+        }
+        assertEquals(256, first.state.value.audioBufferFrames)
+        assertEquals("Carte USB", first.state.value.audioDevice)
+        settle(300)
+        val saved = FileStorage(data).loadSettings()
+        assertEquals("256", saved["audio.bufferFrames"])
+        assertEquals("Carte USB", saved["audio.device"])
+        // Relance : tampon et sortie choisis avant d'ouvrir la sortie audio.
+        val second = newController()
+        assertEquals(listOf("tampon 256", "sortie Carte USB", "start"), engine.outputCalls)
+        assertEquals(256, second.state.value.audioBufferFrames)
+        // Retour à l'automatique.
+        onMain { second.setAudioBufferFrames(0) }
+        assertEquals(0, second.state.value.audioBufferFrames)
+        assertEquals("tampon 0", engine.outputCalls.last())
+    }
+
+    @Test
     fun exportDefaultsAre44kHz16BitsEvenAfterOldSettings() {
         // Réglages laissés par la 0.3 : 96 kHz, 32 bits.
         FileStorage(data).saveSettings(mapOf("export.sampleRate" to "96000", "export.format" to "FLOAT32"))
@@ -400,6 +498,110 @@ class Dr101AndOnlineKitsTest {
         assertEquals(44100, rate)
         assertEquals(16, header[34].toInt())
         assertEquals(1, header[20].toInt(), "WAV PCM simple (pas WAVE_FORMAT_EXTENSIBLE)")
+    }
+
+    @Test
+    fun onlinePatternsAndSongsAreVerifiedThenImported() {
+        val res = File(repo, "core/src/jvmTest/resources/hydrogen-tests")
+        val legacy = File(res, "patterns/legacy_pattern.h2pattern").readBytes()   // prévu pour « Millo-Drums_v.1 »
+        val demo = File(res, "songs/GM_kit_demo1.h2song").readBytes()
+        fun sha(b: ByteArray) = java.security.MessageDigest.getInstance("SHA-256").digest(b).joinToString("") { "%02x".format(it) }
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        val base = "http://127.0.0.1:${server.address.port}"
+        // Index au format du dépôt « Song-and-pattern-repository » (adresses avec espaces, comme le vrai).
+        val index = """
+            {"version": "0.1.0", "patternCount": 2, "songCount": 1, "drumkitCount": 0,
+             "patterns": [
+              {"type": "pattern", "name": "Demo 1", "url": "$base/Patterns/Millo_Drums/Demo 1.h2pattern",
+               "hash": "${sha(legacy)}", "author": "Quelqu'un <quelquun@example.org>", "description": "...",
+               "size": ${legacy.size}, "license": "GPL", "notes": 23},
+              {"type": "pattern", "name": "Pattern abîmé", "url": "$base/Patterns/Millo_Drums/Demo 1.h2pattern",
+               "hash": "${"0".repeat(64)}", "size": ${legacy.size}}
+             ],
+             "songs": [
+              {"type": "song", "name": "GM kit demo #1", "url": "$base/Songs/Demos/GM kit demo.h2song",
+               "hash": "${sha(demo)}", "size": ${demo.size}, "license": "CC-BY-SA", "patterns": 11}
+             ]}
+        """.trimIndent()
+        server.createContext("/index.json") { ex ->
+            val bytes = index.toByteArray()
+            ex.sendResponseHeaders(200, bytes.size.toLong())
+            ex.responseBody.use { it.write(bytes) }
+        }
+        val requested = Collections.synchronizedList(mutableListOf<String>())
+        server.createContext("/Patterns/") { ex ->
+            requested += ex.requestURI.rawPath
+            ex.sendResponseHeaders(200, legacy.size.toLong())
+            ex.responseBody.use { it.write(legacy) }
+        }
+        server.createContext("/Songs/") { ex ->
+            ex.sendResponseHeaders(200, demo.size.toLong())
+            ex.responseBody.use { it.write(demo) }
+        }
+        server.start()
+        try {
+            val service = HttpOnlineKitService(
+                cacheDir = File(data, "cache"), tempDir = File(data, "tmp"), userAgent = "Hydrogenoid-test",
+                indexUrls = emptyList(), libraryUrls = listOf("$base/index.json"),
+            )
+            val controller = newController(service)
+            assertTrue(controller.onlineLibraryAvailable)
+            onMain { controller.loadOnlineLibrary() }
+            settle(1200)
+            val library = assertNotNull(controller.state.value.onlineLibrary)
+            assertEquals(listOf("Demo 1", "Pattern abîmé"), library.patterns.map { it.name })
+            val pattern = library.patterns[0]
+            assertEquals("Millo Drums", pattern.folder)
+            assertEquals("Quelqu'un", pattern.author, "adresse e-mail retirée")
+            assertEquals("", pattern.description, "« ... » n'est pas une description")
+            assertEquals("Demo 1.h2pattern", pattern.fileName)
+            assertNotNull(service.cachedLibrary())
+
+            // Pattern : ajouté à la chanson, avec le conseil sur le kit (prévu pour un autre kit).
+            val before = controller.state.value.song.patterns.size
+            onMain { controller.importOnlinePattern(pattern) }
+            settle(1200)
+            assertEquals(before + 1, controller.state.value.song.patterns.size)
+            assertEquals(before, controller.state.value.selectedPattern)
+            assertEquals("/Patterns/Millo_Drums/Demo%201.h2pattern", requested.single(), "espaces encodés")
+            assertTrue(controller.state.value.message.orEmpty().contains("Millo-Drums_v.1"), controller.state.value.message)
+
+            // Empreinte fausse : rien n'est ajouté.
+            onMain { controller.importOnlinePattern(library.patterns[1]) }
+            settle(1200)
+            assertEquals(before + 1, controller.state.value.song.patterns.size)
+            assertTrue(controller.state.value.message.orEmpty().contains("empreinte"), controller.state.value.message)
+            assertNull(controller.state.value.onlineLibraryDownloading)
+
+            // Chanson : ouverte et copiée dans les chansons de l'appli.
+            onMain { controller.openOnlineSong(library.songs.single()) }
+            settle(2500)
+            val st = controller.state.value
+            assertEquals("GM kit demo #1", st.song.name)
+            assertEquals(11, st.song.patterns.size)
+            assertTrue(File(assertNotNull(st.songPath)).isFile)
+            assertTrue(st.missingSamples.isEmpty(), "GMRockKit est fourni avec l'appli")
+        } finally {
+            server.stop(0)
+        }
+    }
+
+    @Test
+    fun saveBeforeReplacingKeepsTheOldSongAndDetachesTheNewOne() {
+        val controller = newController()
+        onMain {
+            controller.setSongInfo("Ma prise", "Moi", "", "")
+        }
+        assertTrue(controller.state.value.modified)
+        // « Enregistrer » dans la confirmation : la nouvelle chanson n'arrive qu'après l'enregistrement.
+        onMain { controller.saveSong(onSaved = controller::newSong) }
+        settle(1500)
+        val saved = File(data, "songs").listFiles().orEmpty().map { it.name }
+        assertTrue("Ma prise.h2song" in saved, saved.toString())
+        val st = controller.state.value
+        assertNull(st.songPath, "la nouvelle chanson n'hérite pas du fichier de l'ancienne")
+        assertTrue(st.song.name != "Ma prise")
+        assertTrue(!st.modified)
     }
 
     @Test

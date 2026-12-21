@@ -5,6 +5,10 @@ import org.hydrogenoid.core.app.OnlineKit
 import org.hydrogenoid.core.app.OnlineKitIndex
 import org.hydrogenoid.core.app.OnlineKitIndexParser
 import org.hydrogenoid.core.app.OnlineKitService
+import org.hydrogenoid.core.app.OnlineLibrary
+import org.hydrogenoid.core.app.OnlineLibraryItem
+import org.hydrogenoid.core.app.OnlineLibraryParser
+import org.hydrogenoid.core.app.OnlineLibraryService
 import org.hydrogenoid.core.log.Log
 import java.io.File
 import java.io.IOException
@@ -24,13 +28,16 @@ import javax.net.ssl.SSLException
  *   en HTTP sinon ; redirections suivies (miroirs SourceForge), jamais de
  *   HTTPS vers HTTP sauf pour les hôtes connus sans HTTPS ; taille et
  *   empreinte SHA-256 de l'index vérifiées.
+ * - Patterns et chansons : index du dépôt « Song-and-pattern-repository »
+ *   d'Hydrogen sur GitHub (HTTPS), fichiers vérifiés de la même façon.
  */
 class HttpOnlineKitService(
     private val cacheDir: File,
     private val tempDir: File,
     private val userAgent: String,
     private val indexUrls: List<String> = INDEX_URLS,
-) : OnlineKitService {
+    private val libraryUrls: List<String> = LIBRARY_URLS,
+) : OnlineKitService, OnlineLibraryService {
 
     @Volatile
     private var cancelled = false
@@ -133,6 +140,72 @@ class HttpOnlineKitService(
         }
     }
 
+    // ------------------------------------------------------- Patterns et chansons
+
+    private val libraryCacheFile get() = File(cacheDir, "patterns-en-ligne.cache")
+
+    override fun fetchLibrary(): OnlineLibrary {
+        var lastError: Exception? = null
+        for (url in libraryUrls) {
+            try {
+                val started = System.currentTimeMillis()
+                val text = get(url).use { it.readBytes().toString(Charsets.UTF_8) }
+                val (patterns, songs) = OnlineLibraryParser.parse(text)
+                if (patterns.isEmpty() && songs.isEmpty()) throw IOException("liste vide")
+                Log.i("patterns-en-ligne", "Liste téléchargée : ${patterns.size} patterns, ${songs.size} chansons depuis $url (${text.length / 1024} Kio, ${System.currentTimeMillis() - started} ms)")
+                runCatching {
+                    cacheDir.mkdirs()
+                    libraryCacheFile.writeText("$url\n$text", Charsets.UTF_8)
+                }
+                return OnlineLibrary(patterns, songs, url, System.currentTimeMillis(), fromCache = false)
+            } catch (e: Exception) {
+                Log.w("patterns-en-ligne", "Liste indisponible à $url : ${describe(e)}")
+                lastError = e
+            }
+        }
+        throw IOException(describe(lastError ?: IOException("aucune adresse")), lastError)
+    }
+
+    override fun cachedLibrary(): OnlineLibrary? = runCatching {
+        val file = libraryCacheFile
+        if (!file.isFile) return null
+        val content = file.readText(Charsets.UTF_8)
+        val (patterns, songs) = OnlineLibraryParser.parse(content.substringAfter('\n'))
+        OnlineLibrary(patterns, songs, content.substringBefore('\n'), file.lastModified(), fromCache = true)
+    }.getOrNull()
+
+    override fun downloadItem(item: OnlineLibraryItem): ByteArray {
+        val started = System.currentTimeMillis()
+        var bytes = ByteArray(0)
+        get(item.url, upgradeToHttps = true) { connection ->
+            if (connection.contentType.orEmpty().startsWith("text/html")) throw IOException("le serveur a renvoyé une page web au lieu du fichier")
+            bytes = connection.inputStream.use { input ->
+                val out = java.io.ByteArrayOutputStream()
+                val buffer = ByteArray(16 * 1024)
+                while (true) {
+                    val n = input.read(buffer)
+                    if (n < 0) break
+                    out.write(buffer, 0, n)
+                    if (out.size() > MAX_ITEM_BYTES) throw IOException("fichier trop gros (plus de ${MAX_ITEM_BYTES / 1_000_000} Mo)")
+                }
+                out.toByteArray()
+            }
+        }
+        if (item.sizeBytes > 0 && bytes.size.toLong() != item.sizeBytes) {
+            throw IOException("taille inattendue : ${bytes.size} octets reçus, ${item.sizeBytes} annoncés")
+        }
+        val hash = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+        if (item.sha256.isNotEmpty() && hash != item.sha256) {
+            throw IOException("empreinte SHA-256 différente de celle publiée : fichier abîmé ou modifié")
+        }
+        Log.i(
+            "patterns-en-ligne",
+            "« ${item.name} » reçu : ${bytes.size} octets en ${System.currentTimeMillis() - started} ms" +
+                if (item.sha256.isNotEmpty()) ", empreinte vérifiée" else ", pas d'empreinte publiée",
+        )
+        return bytes
+    }
+
     // ----------------------------------------------------------------------- HTTP
 
     private fun get(url: String): InputStream {
@@ -208,6 +281,14 @@ class HttpOnlineKitService(
             "http://hydrogen-music.org/feeds/drumkit_list.php",
         )
 
+        /** Index des patterns et chansons partagés (Hydrogen 2.0). */
+        val LIBRARY_URLS = listOf(
+            "https://raw.githubusercontent.com/hydrogen-music/Song-and-pattern-repository/refs/heads/main/index.json",
+        )
+
+        /** Patterns et chansons : quelques kilo-octets, au plus quelques centaines. */
+        private const val MAX_ITEM_BYTES = 8_000_000
+
         /** Hôtes de l'index sans certificat HTTPS valide (vérifié en décembre 2026). */
         val HTTP_ONLY_HOSTS = setOf("hydrogen-music.org", "www.hydrogen-music.org", "hydro.smoors.de")
 
@@ -232,7 +313,7 @@ class HttpOnlineKitService(
 
         /** Message lisible pour l'utilisateur. */
         fun describe(e: Throwable): String = when (e) {
-            is java.net.UnknownHostException -> "pas de connexion Internet (serveur ${e.message} introuvable)"
+            is java.net.UnknownHostException -> "pas de connexion Internet, ou serveur introuvable"
             is java.net.SocketTimeoutException -> "le serveur ne répond pas (délai dépassé)"
             is java.net.ConnectException -> "connexion refusée (${e.message})"
             is SSLException -> "connexion sécurisée impossible (${e.message})"
