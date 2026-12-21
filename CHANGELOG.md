@@ -7,6 +7,13 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), num
 
 ## [Non publié]
 
+## [0.5.0] - 2026-12-21
+
+Des prises plus sûres vers l'enregistreur (décompte calé, lecture écran éteint, métronome qui
+n'écrête plus), plus de fidélité à Hydrogen (automation de vélocité, interpolation, éditeur
+d'échantillon, fin des exports : son test fonctionnel passe à l'identique), la bibliothèque de
+patterns et de chansons d'Hydrogen, et un moteur vérifié sous sanitizers et par fuzzing.
+
 ### Modifié
 
 - **Deux fois moins de mémoire pour les kits** : les échantillons 16 bits (WAV, AIFF, FLAC)

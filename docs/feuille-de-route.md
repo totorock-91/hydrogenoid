@@ -54,4 +54,4 @@ attente de version.
 | Ticket | Sujet | Effort | État |
 |---|---|---|---|
 | [#19](https://github.com/totorock-91/hydrogenoid/issues/19) | Reprendre les idées de la PR blgms/hydrogenoid#2 dans la nouvelle architecture | moyen | fait (PR #24 du fork) |
-| [#20](https://github.com/totorock-91/hydrogenoid/issues/20) | Numéros de version alignés (prochaine version de la refonte : 0.5.0) | petit | prêt : `tools/release/set-version.sh 0.5.0 10` le jour de la release |
+| [#20](https://github.com/totorock-91/hydrogenoid/issues/20) | Numéros de version alignés (prochaine version de la refonte : 0.5.0) | petit | fait : 0.5.0, versionCode 10 (au-dessus de la 0.4.1 de la PR #2, code 9) |
