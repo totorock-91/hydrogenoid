@@ -13,6 +13,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.hydrogenoid.core.engine.AudioEngine
 import org.hydrogenoid.core.engine.AudioInfo
+import org.hydrogenoid.core.model.SampleEdit
+import org.hydrogenoid.core.engine.SampleOverview
 import org.hydrogenoid.core.engine.Interpolation
 import org.hydrogenoid.core.engine.EngineStats
 import org.hydrogenoid.core.engine.ExportFormat
@@ -754,6 +756,44 @@ class AppController(
     fun updateInstrument(index: Int, key: String? = "instrument", transform: (Instrument) -> Instrument) {
         edit(key = key?.let { "$it:$index" }, syncEngine = false) { SongEdits.updateInstrument(it, index, transform) }
         song.instruments.getOrNull(index)?.let { engine.setInstrumentParams(index, it) }
+    }
+
+    // ======================================================== éditeur d'échantillons
+
+    /** Forme d'onde d'une couche, d'origine ou après [edit]. Suspend : décodage hors du fil de l'interface. */
+    suspend fun layerOverview(instrument: Int, component: Int, layer: Int, edit: SampleEdit?, buckets: Int = 420): SampleOverview? {
+        val inst = song.instruments.getOrNull(instrument) ?: return null
+        val l = inst.components.getOrNull(component)?.layers?.getOrNull(layer) ?: return null
+        val songPath = _state.value.songPath
+        return withContext(io) {
+            val path = kits.resolveSample(inst, l, songPath) ?: return@withContext null
+            runCatching { engine.sampleOverview(path, buckets, edit) }.getOrNull()
+        }
+    }
+
+    /**
+     * Réglages de l'éditeur d'échantillons d'une couche (null ou défauts : aucun), comme dans
+     * Hydrogen ; annulable, échantillons rechargés.
+     */
+    fun setLayerEdit(instrument: Int, component: Int, layer: Int, edit: SampleEdit?) {
+        val clean = edit?.takeIf { it.copy(isModified = false) != SampleEdit() }?.copy(isModified = true)
+        edit(key = "layer-edit:$instrument:$component:$layer", syncEngine = false) { s ->
+            SongEdits.updateInstrument(s, instrument) { inst ->
+                inst.copy(components = inst.components.mapIndexed { ci, c ->
+                    if (ci != component) c else c.copy(layers = c.layers.mapIndexed { li, l -> if (li != layer) l else l.copy(sampleEdit = clean) })
+                })
+            }
+        }
+        val name = song.instruments.getOrNull(instrument)?.name ?: "?"
+        Log.i("kit", if (clean == null) "« $name » : réglages d'échantillon retirés" else
+            "« $name » : échantillon édité (${clean.mode}, ${clean.startFrame}–${clean.endFrame}, boucle ${clean.loopFrame} ×${clean.loops}, enveloppes ${clean.volumeEnvelope.size}/${clean.panEnvelope.size})")
+        scope.launch { reloadInstruments() }
+    }
+
+    /** Fait entendre une couche : l'instrument joué à une vélocité au milieu de la plage de la couche. */
+    fun previewLayer(instrument: Int, component: Int, layer: Int) {
+        val l = song.instruments.getOrNull(instrument)?.components?.getOrNull(component)?.layers?.getOrNull(layer) ?: return
+        engine.trigger(instrument, ((l.minVelocity + l.maxVelocity) / 2f).coerceIn(0.01f, 1f))
     }
 
     fun renameInstrument(index: Int, name: String) {

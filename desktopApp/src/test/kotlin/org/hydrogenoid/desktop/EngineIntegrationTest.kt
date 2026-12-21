@@ -16,6 +16,7 @@ import java.nio.file.Files
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 /**
@@ -97,8 +98,29 @@ class EngineIntegrationTest {
     }
 
     @Test
+    fun sampleEditorOverviewFollowsTheEdits() {
+        val snare = File(resources, "common/drumkits/GMRockKit/Snare-Hardest.wav").absolutePath
+        val engine = NativeAudioEngine(44100)
+        try {
+            val original = assertNotNull(engine.sampleOverview(snare, 300, null))
+            assertEquals(43956, original.frames)
+            assertEquals(300, original.min.size)
+            // Boucle avant 9000–22000 deux fois : 22000 + 2 × 13000 trames ; enveloppe jusqu'au silence.
+            val edit = org.hydrogenoid.core.model.SampleEdit(
+                isModified = true, loopFrame = 9000, endFrame = 22000, loops = 2, volumeEnvelope = listOf(0 to 0, 841 to 91),
+            )
+            val looped = assertNotNull(engine.sampleOverview(snare, 300, edit))
+            assertEquals(48000, looped.frames)
+            assertTrue(looped.max.last() < original.max.first() * 0.05f, "fin rendue silencieuse par l'enveloppe")
+            assertEquals(null, engine.sampleOverview(File(resources, "absent.wav").absolutePath, 300, null))
+        } finally {
+            engine.release()
+        }
+    }
+
+    @Test
     fun nativeLibraryAnswers() {
-        assertEquals(9, NativeBridge.nVersion())
+        assertEquals(10, NativeBridge.nVersion())
     }
 
     @Test

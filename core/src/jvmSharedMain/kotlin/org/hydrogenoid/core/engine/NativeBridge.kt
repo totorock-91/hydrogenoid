@@ -25,6 +25,8 @@ object NativeBridge {
     ): Int
     /** Éditeur d'échantillons d'Hydrogen pour la dernière couche ajoutée : [mode, début, boucle, fin, nombre], enveloppes (position, valeur). */
     @JvmStatic external fun nKitLayerEdits(builder: Long, instrument: Int, component: Int, loops: IntArray, volume: IntArray, pan: IntArray)
+    /** Forme d'onde (mono) d'un fichier, après les réglages s'ils sont donnés : [trames, fréquence, min, max, …]. */
+    @JvmStatic external fun nSampleOverview(path: String, buckets: Int, loops: IntArray, volume: IntArray, pan: IntArray): FloatArray?
     @JvmStatic external fun nKitCommit(handle: Long, builder: Long)
     @JvmStatic external fun nKitDiscard(builder: Long)
 

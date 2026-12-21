@@ -235,6 +235,19 @@ class NativeAudioEngine(requestedSampleRate: Int, bufferFrames: Int = 0) : Audio
 
     override fun setInterpolation(mode: Interpolation) = NativeBridge.nSetInterpolation(handle, mode.ordinal)
 
+    override fun sampleOverview(path: String, buckets: Int, edit: org.hydrogenoid.core.model.SampleEdit?): SampleOverview? {
+        val loops = if (edit == null) IntArray(0) else intArrayOf(
+            when (edit.mode) { "reverse" -> 1; "pingpong" -> 2; else -> 0 }, edit.startFrame, edit.loopFrame, edit.endFrame, edit.loops,
+        )
+        val raw = NativeBridge.nSampleOverview(
+            path, buckets, loops,
+            edit?.volumeEnvelope.orEmpty().flatMap { listOf(it.first, it.second) }.toIntArray(),
+            edit?.panEnvelope.orEmpty().flatMap { listOf(it.first, it.second) }.toIntArray(),
+        ) ?: return null
+        val n = (raw.size - 2) / 2
+        return SampleOverview(raw[0].toInt(), raw[1].toInt(), FloatArray(n) { raw[2 + 2 * it] }, FloatArray(n) { raw[3 + 2 * it] })
+    }
+
     override fun setBufferFrames(frames: Int): Boolean = handle != 0L && NativeBridge.nSetBufferFrames(handle, frames)
 
     override fun outputDevices(): List<String> = if (handle == 0L) emptyList() else NativeBridge.nOutputDevices(handle).toList()
