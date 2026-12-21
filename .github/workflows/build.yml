@@ -38,6 +38,10 @@ jobs:
       - name: APK debug
         run: ./gradlew --console=plain :androidApp:assembleDebug
 
+      # Analyse Android (API réservées, ressources, manifeste) : une erreur fait échouer la CI.
+      - name: Lint Android
+        run: ./gradlew --console=plain :androidApp:lintRelease
+
       - uses: actions/upload-artifact@v7
         with:
           name: hydrogenoid-apk-debug

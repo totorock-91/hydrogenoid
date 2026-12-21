@@ -100,6 +100,8 @@ class FileKitRepository(
                 ?: throw IllegalArgumentException("Aucun drumkit.xml trouvé dans « ${source.displayName} »")
             val kit = DrumkitFormat.parse(File(kitDir, DRUMKIT_XML).readText(), kitDir.absolutePath)
             val target = File(userKitsDir, safeName(kit.name))
+            // Jamais de suppression hors du dossier des kits, quel que soit le nom lu dans l'archive.
+            require(target.canonicalFile.parentFile == userKitsDir.canonicalFile) { "Nom de kit invalide : « ${kit.name} »" }
             if (target.exists()) target.deleteRecursively()
             if (!kitDir.renameTo(target)) {
                 kitDir.copyRecursively(target, overwrite = true)
@@ -179,8 +181,7 @@ class FileKitRepository(
     companion object {
         const val DRUMKIT_XML = "drumkit.xml"
 
-        fun safeName(name: String): String =
-            name.trim().replace(Regex("[\\\\/:*?\"<>|\\u0000-\\u001F]"), "_").ifEmpty { "kit" }
+        fun safeName(name: String): String = org.hydrogenoid.core.app.SafeNames.fileName(name, "kit")
 
         fun stripHtml(s: String): String {
             if (!s.contains('<')) return s.trim()

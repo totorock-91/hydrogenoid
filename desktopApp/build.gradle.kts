@@ -25,7 +25,7 @@ dependencies {
     testImplementation(libs.kotlin.test)
 }
 
-val appVersion = "0.5.0"
+val appVersion = "0.5.1"
 
 // ---------------------------------------------------------------------------
 // Moteur natif pour le PC : compilé avec CMake (gcc pour Linux, MinGW pour la

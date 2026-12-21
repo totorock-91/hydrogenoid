@@ -2,6 +2,7 @@ package org.hydrogenoid.app
 
 import android.app.ActivityManager
 import android.content.ComponentCallbacks2
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
 import android.content.res.AssetManager
@@ -38,6 +39,9 @@ import java.util.Locale
  */
 object Session {
     var controller: AppController? = null
+    // Ne garde que le contexte de l'application ; l'activité y est rattachée puis détachée
+    // (onDestroy) : pas de fuite, malgré l'avertissement de lint.
+    @SuppressLint("StaticFieldLeak")
     var platform: AndroidPlatform? = null
     var log: SessionLog? = null
 
@@ -53,7 +57,7 @@ object Session {
         val bundled = BundledKits.install(app)
         val kits = FileKitRepository(File(app.filesDir, "drumkits"), bundledDirs = listOf(bundled))
         val storage = FileStorage(app.filesDir, app.cacheDir)
-        runCatching { BundledKits.installDemos(app, File(storage.songsDir)) }
+        runCatching { BundledKits.installDemos(app, File(storage.songsDir)) }.onFailure { org.hydrogenoid.core.log.Log.w("app", "Démos non installées", it) }
         val platform = AndroidPlatform(app)
         val online = HttpOnlineKitService(
             cacheDir = File(app.filesDir, "cache"), tempDir = File(app.cacheDir, "downloads"),
@@ -130,20 +134,18 @@ class MainActivity : ComponentActivity() {
     }
 
     /** Touches média (casque Bluetooth, clavier) : lecture / pause, arrêt. */
-    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        val controller = Session.controller ?: return super.dispatchKeyEvent(event)
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        val controller = Session.controller ?: return super.onKeyDown(keyCode, event)
         val playing = controller.transport.value.playing
-        val handled = when (event.keyCode) {
-            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_HEADSETHOOK -> { if (isPress(event)) controller.togglePlay(); true }
-            KeyEvent.KEYCODE_MEDIA_PLAY -> { if (isPress(event) && !playing) controller.togglePlay(); true }
-            KeyEvent.KEYCODE_MEDIA_PAUSE -> { if (isPress(event) && playing) controller.togglePlay(); true }
-            KeyEvent.KEYCODE_MEDIA_STOP -> { if (isPress(event)) controller.stop(); true }
-            else -> false
+        val first = event.repeatCount == 0   // touche maintenue : une seule action
+        return when (keyCode) {
+            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_HEADSETHOOK -> { if (first) controller.togglePlay(); true }
+            KeyEvent.KEYCODE_MEDIA_PLAY -> { if (first && !playing) controller.togglePlay(); true }
+            KeyEvent.KEYCODE_MEDIA_PAUSE -> { if (first && playing) controller.togglePlay(); true }
+            KeyEvent.KEYCODE_MEDIA_STOP -> { if (first) controller.stop(); true }
+            else -> super.onKeyDown(keyCode, event)
         }
-        return handled || super.dispatchKeyEvent(event)
     }
-
-    private fun isPress(event: KeyEvent) = event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0
 
     override fun onPause() {
         super.onPause()

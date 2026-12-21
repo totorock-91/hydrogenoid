@@ -1,5 +1,6 @@
 package org.hydrogenoid.core.io
 
+import org.hydrogenoid.core.bestEffort
 import org.hydrogenoid.core.app.ImportSource
 import org.hydrogenoid.core.app.OnlineKit
 import org.hydrogenoid.core.app.OnlineKitIndex
@@ -53,7 +54,7 @@ class HttpOnlineKitService(
                 val kits = OnlineKitIndexParser.parse(text)
                 if (kits.isEmpty()) throw IOException("aucun kit dans la liste")
                 Log.i("kits-en-ligne", "Liste téléchargée : ${kits.size} kits depuis $url (${text.length / 1024} Kio, ${System.currentTimeMillis() - started} ms)")
-                runCatching {
+                bestEffort {
                     cacheDir.mkdirs()
                     cacheFile.writeText("$url\n$text", Charsets.UTF_8)
                 }
@@ -101,6 +102,11 @@ class HttpOnlineKitService(
                             out.write(buffer, 0, n)
                             digest.update(buffer, 0, n)
                             received += n
+                            // Plus que la taille publiée (ou qu'un kit raisonnable) : arrêt tout de suite,
+                            // sans remplir le stockage avant la vérification finale.
+                            if ((kit.sizeBytes > 0 && received > kit.sizeBytes) || received > MAX_KIT_BYTES) {
+                                throw IOException("fichier plus gros que prévu ($received octets) : téléchargement arrêté")
+                            }
                             val now = System.currentTimeMillis()
                             if (now - lastReport > 100) {
                                 lastReport = now
@@ -153,7 +159,7 @@ class HttpOnlineKitService(
                 val (patterns, songs) = OnlineLibraryParser.parse(text)
                 if (patterns.isEmpty() && songs.isEmpty()) throw IOException("liste vide")
                 Log.i("patterns-en-ligne", "Liste téléchargée : ${patterns.size} patterns, ${songs.size} chansons depuis $url (${text.length / 1024} Kio, ${System.currentTimeMillis() - started} ms)")
-                runCatching {
+                bestEffort {
                     cacheDir.mkdirs()
                     libraryCacheFile.writeText("$url\n$text", Charsets.UTF_8)
                 }
@@ -285,6 +291,9 @@ class HttpOnlineKitService(
         val LIBRARY_URLS = listOf(
             "https://raw.githubusercontent.com/hydrogen-music/Song-and-pattern-repository/refs/heads/main/index.json",
         )
+
+        /** Un kit d'Hydrogen dépasse rarement quelques centaines de Mo. */
+        private const val MAX_KIT_BYTES = 2_000_000_000L
 
         /** Patterns et chansons : quelques kilo-octets, au plus quelques centaines. */
         private const val MAX_ITEM_BYTES = 8_000_000

@@ -1,5 +1,6 @@
 package org.hydrogenoid.core.log
 
+import org.hydrogenoid.core.bestEffort
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -66,7 +67,7 @@ class SessionLog private constructor(
         var file = File(dir, "$FILE_PREFIX$stamp.log")
         var suffix = 'b'
         while (file.exists() && suffix <= 'z') file = File(dir, "$FILE_PREFIX$stamp${suffix++}.log")
-        runCatching {
+        bestEffort {
             writer = OutputStreamWriter(FileOutputStream(file, true), Charsets.UTF_8)
             currentFile = file.absolutePath
             val text = buildString {
@@ -93,7 +94,7 @@ class SessionLog private constructor(
             appendToFile(entry)
         }
         _revision.update { it + 1 }
-        mirror?.let { runCatching { it(level, tag, message, error) } }
+        mirror?.let { bestEffort { it(level, tag, message, error) } }
     }
 
     private fun appendToFile(entry: LogEntry) {
@@ -109,7 +110,7 @@ class SessionLog private constructor(
             append('\n')
             entry.details?.let { d -> d.trimEnd().lines().forEach { append("    ").append(it).append('\n') } }
         }
-        runCatching {
+        bestEffort {
             if (written + line.length > maxFileBytes) {
                 w.write("# Journal plein (${maxFileBytes / 1024} Kio) : les messages suivants ne sont plus écrits dans ce fichier.\n")
                 w.flush()
@@ -154,7 +155,7 @@ class SessionLog private constructor(
     }
 
     override fun flush() {
-        synchronized(lock) { runCatching { writer?.flush() } }
+        synchronized(lock) { bestEffort { writer?.flush() } }
     }
 
     /** Ferme la session ; [reason] est écrit avec le marqueur de fin propre. */
@@ -162,7 +163,7 @@ class SessionLog private constructor(
         write(LogLevel.INFO, "app", "$END_MARKER ($reason)", null)
         synchronized(lock) {
             closed = true
-            runCatching { writer?.close() }
+            bestEffort { writer?.close() }
             writer = null
         }
         if (Log.backend === this) Log.backend = null
@@ -175,7 +176,7 @@ class SessionLog private constructor(
     fun installCrashHandler() {
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, error ->
-            runCatching {
+            bestEffort {
                 write(LogLevel.ERROR, "crash", "Plantage : exception non interceptée dans le fil « ${thread.name} »", error)
                 flush()
             }
