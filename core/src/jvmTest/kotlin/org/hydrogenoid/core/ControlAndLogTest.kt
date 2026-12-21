@@ -1,6 +1,7 @@
 package org.hydrogenoid.core
 
 import org.hydrogenoid.core.app.KitNames
+import org.hydrogenoid.core.app.LiveRecording
 import org.hydrogenoid.core.app.MidiMonitor
 import org.hydrogenoid.core.app.MidiRouting
 import org.hydrogenoid.core.app.MidiTarget
@@ -292,5 +293,21 @@ class OnlineLibraryParserTest {
         assertTrue(KitNames.same("TR808 Emulation Kit", "TR808EmulationKit"))
         assertFalse(KitNames.same("YamahaVintageKit", "GMRockKit"))
         assertFalse(KitNames.same("", ""))
+    }
+}
+
+class LiveRecordingTest {
+    @Test
+    fun hitsSnapToTheGridOrStayAtTheTick() {
+        // Double croche = 12 ticks (48 par noire).
+        assertEquals(12, LiveRecording.position(13.4, 192, 12))
+        assertEquals(24, LiveRecording.position(18.0, 192, 12), "à mi-chemin : la case suivante")
+        assertEquals(0, LiveRecording.position(189.0, 192, 12), "juste avant la fin : premier temps")
+        // Sans quantification : au tick le plus proche.
+        assertEquals(13, LiveRecording.position(13.4, 192, 1))
+        assertEquals(191, LiveRecording.position(190.6, 192, 1))
+        assertEquals(0, LiveRecording.position(191.7, 192, 1))
+        // Colonne plus longue que le pattern (pattern court dans une colonne longue).
+        assertEquals(36, LiveRecording.position(132.0, 96, 12))
     }
 }

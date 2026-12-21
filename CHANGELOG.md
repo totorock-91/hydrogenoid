@@ -48,6 +48,9 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), num
 
 ### Ajouté
 
+- **Prise sans quantification** (Préférences, « Caler la prise sur la grille ») : décoché, les
+  frappes enregistrées en direct gardent leur place au tick près, comme dans Hydrogen sans
+  quantification ; idée reprise de la PR blgms/hydrogenoid#2 (#19).
 - **Décompte avant une prise** : quand l'enregistrement ● est armé, la lecture démarre après
   1 mesure de clics (aucun, 1 ou 2 au choix dans ☰ › Préférences), calée à l'échantillon près sur
   la mesure qui va jouer (signature comprise) ; « Décompte 4, 3, 2, 1 » dans l'affichage de
