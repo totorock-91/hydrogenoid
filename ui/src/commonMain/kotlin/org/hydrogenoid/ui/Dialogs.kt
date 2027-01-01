@@ -215,7 +215,7 @@ fun ExportAudioDialog(controller: AppController, state: AppState, onDismiss: () 
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    if (mode == PlaybackMode.SONG) "Mode chanson : toute la séquence (${state.song.sequence.size} mesures)."
+                    if (mode == PlaybackMode.SONG) "Mode chanson : toute la séquence (${formatBars(state.song.sequence.size)})."
                     else "Mode pattern : le(s) pattern(s) sélectionné(s), répété(s).",
                     fontSize = 13.sp,
                 )

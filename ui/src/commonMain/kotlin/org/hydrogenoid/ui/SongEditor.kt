@@ -87,7 +87,7 @@ fun SongEditor(controller: AppController, state: AppState, modifier: Modifier = 
             )
             val seconds = songSeconds(state)
             Text(
-                "${song.sequence.size} mesures · ${seconds / 60}:${(seconds % 60).toString().padStart(2, '0')}",
+                "${formatBars(song.sequence.size)} · ${seconds / 60}:${(seconds % 60).toString().padStart(2, '0')}",
                 fontSize = 12.sp, color = H2Colors.textDim,
             )
             Text("Touchez une case pour placer un pattern ; appui long sur la règle : colonne.", fontSize = 11.sp, color = H2Colors.light)

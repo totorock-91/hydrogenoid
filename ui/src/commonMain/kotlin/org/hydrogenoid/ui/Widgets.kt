@@ -381,6 +381,9 @@ fun formatPan(pan: Float): String {
 
 fun formatPercent(v: Float): String = "${(v * 100).roundToInt()} %"
 
+/** « 1 mesure », « 8 mesures ». */
+fun formatBars(count: Int): String = if (count > 1) "$count mesures" else "$count mesure"
+
 /**
  * Champ de texte : la barre d'espace y écrit une espace. Le champ laisse passer l'appui (il attend le
  * caractère) ; sans ceci il arrive au raccourci de la fenêtre, qui lance ou arrête la lecture.

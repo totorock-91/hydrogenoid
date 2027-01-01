@@ -33,6 +33,7 @@ import org.hydrogenoid.ui.OnlineLibraryDialog
 import org.hydrogenoid.ui.SampleEditorDialog
 import org.hydrogenoid.ui.SongEditor
 import org.hydrogenoid.ui.TextInputDialog
+import org.hydrogenoid.ui.formatBars
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -196,6 +197,11 @@ internal class DialogsTest : ControllerFixture() {
                 repeat(3) { scene.render(System.nanoTime()) }
             }
         }
+    }
+
+    @Test
+    fun oneBarIsSingular() {
+        assertEquals(listOf("0 mesure", "1 mesure", "2 mesures"), listOf(0, 1, 2).map(::formatBars))
     }
 
     @Test
