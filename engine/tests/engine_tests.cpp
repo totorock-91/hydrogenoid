@@ -5,6 +5,8 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
+#include <limits>
 #include <memory>
 #include <string>
 #include <vector>
@@ -275,6 +277,51 @@ static void testReverbPreDelayBackFromZero() {
     r.setParams(p);
     const float ghost = silence(1);
     CHECK(ghost < 1e-4f, "old sound played back at %f when the pre-delay is raised from 0", ghost);
+}
+
+// 32-bit float WAV with one damaged value: the output stays valid, reverb included.
+static void testDamagedFloatWav() {
+    const int frames = 2000;
+    auto wav = [&](float damaged) {
+        std::vector<unsigned char> b;
+        auto put = [&](uint32_t v, int bytes) {
+            for (int k = 0; k < bytes; ++k) b.push_back(static_cast<unsigned char>(v >> (8 * k)));
+        };
+        auto tag = [&](const char* t) { b.insert(b.end(), t, t + 4); };
+        tag("RIFF"); put(36 + frames * 4, 4); tag("WAVE"); tag("fmt ");
+        put(16, 4); put(3, 2); put(1, 2); put(kRate, 4); put(kRate * 4, 4); put(4, 2); put(32, 2);
+        tag("data"); put(frames * 4, 4);
+        for (int i = 0; i < frames; ++i) {
+            const float v = i == 10 ? damaged : 0.5f * std::sin(i * 0.05f);
+            uint32_t bits;
+            std::memcpy(&bits, &v, 4);
+            put(bits, 4);
+        }
+        return b;
+    };
+    for (const float damaged : {std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::infinity(), -3e38f}) {
+        const auto sample = loadSampleFromMemory(wav(damaged), "abime.wav", nullptr);
+        CHECK(sample != nullptr, "the sound is still loaded");
+        if (sample == nullptr) continue;
+        Engine e(kRate);
+        auto kit = std::make_shared<Kit>();
+        KitInstrument ki = instrument("snare", sample);
+        ki.reverb.enabled = true;
+        kit->instruments.push_back(ki);
+        SongPattern p;
+        p.length = 192;
+        p.notes.push_back(note(0, 0));
+        setupPatternMode(e, kit, p, 120.0f);
+        e.play();
+        int invalid = 0;
+        float peak = 0.0f;
+        for (float x : render(e, kRate)) {
+            invalid += !std::isfinite(x);
+            peak = std::max(peak, std::fabs(x));
+        }
+        CHECK(invalid == 0, "%d invalid values in the output", invalid);
+        CHECK(peak > 0.1f && peak < 4.0f, "the rest of the sound is played (peak %f)", peak);
+    }
 }
 
 static void testWavRoundTripAndRender(const std::string& dir) {
@@ -1131,6 +1178,7 @@ int main(int argc, char** argv) {
     testCompressor();
     testReverbTail();
     testReverbPreDelayBackFromZero();
+    testDamagedFloatWav();
     testWavRoundTripAndRender(dir);
     testRenderLeavesTheLiveSongAlone(dir);
     testMonoOutput(dir);

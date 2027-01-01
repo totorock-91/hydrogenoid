@@ -3,6 +3,7 @@
 #include "sample.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -54,6 +55,10 @@ bool readWholeFile(const std::string& path, std::vector<unsigned char>& out) {
 // sample backwards from its start, out of its memory.
 bool validRate(unsigned rate) { return rate > 0 && rate <= 0x7FFFFFFFu; }
 
+// A damaged float WAV may hold NaN, infinities or absurd values (full scale is 1): a single one made the whole
+// output invalid, every instrument included, and kept ringing in the reverb. Silence instead.
+inline float audible(float v) { return std::fabs(v) <= 1e4f ? v : 0.0f; }   // NaN: false
+
 // Splits interleaved frames into left/right planes (first two channels only).
 std::shared_ptr<Sample> fromInterleaved(const float* data, uint64_t frames, unsigned channels,
                                         unsigned rate, const std::string& path) {
@@ -65,8 +70,8 @@ std::shared_ptr<Sample> fromInterleaved(const float* data, uint64_t frames, unsi
     sample->left.resize(frames);
     if (channels >= 2) sample->right.resize(frames);
     for (uint64_t i = 0; i < frames; ++i) {
-        sample->left[i] = data[i * channels];
-        if (channels >= 2) sample->right[i] = data[i * channels + 1];
+        sample->left[i] = audible(data[i * channels]);
+        if (channels >= 2) sample->right[i] = audible(data[i * channels + 1]);
     }
     // A stereo file with identical channels is stored as mono (half the work).
     if (channels >= 2 && std::memcmp(sample->left.data(), sample->right.data(),
