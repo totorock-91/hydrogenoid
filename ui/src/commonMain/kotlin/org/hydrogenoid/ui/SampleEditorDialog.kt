@@ -254,25 +254,24 @@ private fun EnvelopeWaveform(o: SampleOverview, edit: SampleEdit, pan: Boolean, 
             .pointerInput(pan, "drag") {
                 fun toPoint(p: Offset) = (p.x / size.width * ENV_WIDTH).roundToInt().coerceIn(0, ENV_WIDTH) to
                     (p.y / size.height * maxValue).roundToInt().coerceIn(0, maxValue)
+                // Points du geste en cours : [current] ne suit qu'à l'image d'après, et une souris envoie plusieurs
+                // mouvements par image. Relu entre deux, il faisait attraper le voisin que l'on dépassait.
+                var held = emptyList<Pair<Int, Int>>()
                 detectDragGestures(
                     onDragStart = { p ->
                         val e = current
-                        val pts = started(e)
-                        if (points(e).isEmpty()) change(withPoints(e, pts))
-                        val i = pts.indices.minByOrNull { abs(pts[it].first.toFloat() / ENV_WIDTH * size.width - p.x) } ?: -1
-                        dragging = i
+                        held = started(e)
+                        if (points(e).isEmpty()) change(withPoints(e, held))
+                        dragging = held.indices.minByOrNull { abs(held[it].first.toFloat() / ENV_WIDTH * size.width - p.x) } ?: -1
                     },
                     onDragEnd = { dragging = -1 },
                     onDragCancel = { dragging = -1 },
                 ) { c, _ ->
-                    val e = current
-                    val pts = points(e).toMutableList()
-                    if (dragging in pts.indices) {
-                        pts[dragging] = toPoint(c.position)
-                        val moved = pts[dragging]
-                        val sorted = pts.sortedBy { it.first }
-                        dragging = sorted.indexOf(moved)
-                        change(withPoints(e, sorted))
+                    if (dragging in held.indices) {
+                        val moved = toPoint(c.position)
+                        held = held.toMutableList().also { it[dragging] = moved }.sortedBy { it.first }
+                        dragging = held.indexOf(moved)
+                        change(withPoints(current, held))
                     }
                 }
             },

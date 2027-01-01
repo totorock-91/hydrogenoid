@@ -110,6 +110,63 @@ internal class DialogsTest : ControllerFixture() {
         }
     }
 
+    /**
+     * Un point d'enveloppe glissé vite par-dessus son voisin : la souris d'un PC envoie plusieurs
+     * mouvements par image, c'est toujours le même point qui doit suivre.
+     */
+    @Test
+    fun anEnvelopePointCanBeDraggedOverItsNeighbour() {
+        val c = newController()
+        ImageComposeScene(900, 1000, Density(1f)) {
+            val state by c.state.collectAsState()
+            HydrogenoidTheme { SampleEditorDialog(c, state, 0, 0, 0) {} }
+        }.use { scene ->
+            var found: Triple<Int, Int, Int>? = null
+            // Le trait de l'enveloppe, plat au départ : tout en haut de son dessin, d'un bord à l'autre.
+            fun flatLine(map: PixelMap): Triple<Int, Int, Int>? = (400 until map.height).firstNotNullOfOrNull { y ->
+                val xs = (0 until map.width).filter { x -> map[x, y] == H2Colors.highlight }
+                if (xs.size > 250) Triple(y, xs.first(), xs.last()) else null
+            }
+            waitFor("enveloppe affichée") { flatLine(scene.pixels())?.also { found = it } != null }
+            val (top, left, right) = found!!
+            val width = right - left
+            fun at(x: Float, y: Float) = Offset(left + width * x, top + 120 * y)
+            fun tap(p: Offset) {
+                scene.sendPointerEvent(PointerEventType.Press, p)
+                scene.sendPointerEvent(PointerEventType.Release, p)
+                repeat(40) { scene.render(System.nanoTime()); Thread.sleep(10) }
+            }
+            tap(at(0.3f, 0.5f))
+            tap(at(0.6f, 0.8f))
+            scene.sendPointerEvent(PointerEventType.Press, at(0.3f, 0.5f))
+            scene.render(System.nanoTime())
+            for (x in listOf(0.35f, 0.45f, 0.55f)) {
+                scene.sendPointerEvent(PointerEventType.Move, at(x, 0.5f))
+                scene.render(System.nanoTime())
+            }
+            // Le voisin est dépassé au milieu d'une même image.
+            for (x in listOf(0.58f, 0.62f, 0.66f, 0.7f, 0.75f)) scene.sendPointerEvent(PointerEventType.Move, at(x, 0.5f))
+            scene.render(System.nanoTime())
+            scene.sendPointerEvent(PointerEventType.Move, at(0.8f, 0.5f))
+            scene.render(System.nanoTime())
+            scene.sendPointerEvent(PointerEventType.Release, at(0.8f, 0.5f))
+            repeat(20) { scene.render(System.nanoTime()); Thread.sleep(10) }
+            // « Appliquer et écouter » : le grand bouton allumé, sous l'enveloppe.
+            val map = scene.pixels()
+            val button = (top + 130 until map.height).firstNotNullOf { y ->
+                val xs = (0 until map.width).filter { x -> map[x, y] == H2Colors.highlight }
+                if (xs.size in 100..400) Offset((xs.first() + xs.last()) / 2f, y + 15f) else null
+            }
+            tap(button)
+            waitFor("réglages appliqués") { c.song.instruments[0].components[0].layers[0].sampleEdit != null }
+            val points = c.song.instruments[0].components[0].layers[0].sampleEdit!!.volumeEnvelope
+            assertEquals(4, points.size, "points : $points")
+            assertEquals(0.6f, points[1].first / 841f, 0.02f, "le voisin n'a pas bougé : $points")
+            assertEquals(0.8f, points[1].second / 91f, 0.03f, "ni changé de hauteur : $points")
+            assertEquals(0.8f, points[2].first / 841f, 0.02f, "le point glissé : $points")
+        }
+    }
+
     @Test
     fun aSpaceTypedInATextFieldStaysThere() {
         var confirmed: String? = null
