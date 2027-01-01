@@ -1,6 +1,7 @@
 // Hydrogenoid audio engine — stand-alone tests (desktop).
 // Usage: h2engine_tests [scratch-dir] [optional flac file]
 // Copyright (C) 2026 Hydrogenoid contributors. GPL-2.0-or-later.
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -249,6 +250,31 @@ static void testReverbTail() {
     float tail = 0.0f;
     for (int i = 4000; i < 20000; ++i) tail = std::max(tail, std::fabs(x[i]));
     CHECK(tail > 1e-4f && tail < 0.5f, "reverb tail peak %f", tail);
+}
+
+// Pre-delay lowered to 0, then raised again in silence: the sound of before must not come back.
+static void testReverbPreDelayBackFromZero() {
+    Reverb r;
+    ReverbParams p;
+    p.enabled = true;
+    p.wet = 0.5f;
+    p.preDelayMs = 100.0f;
+    r.prepare(kRate);
+    r.setParams(p);
+    std::vector<float> l(4000, 0.5f), rr(4000, 0.5f);
+    r.process(l.data(), rr.data(), 4000);
+    p.preDelayMs = 0.0f;
+    r.setParams(p);
+    auto silence = [&](int seconds) {
+        std::vector<float> a(static_cast<size_t>(seconds) * kRate, 0.0f), b(a.size(), 0.0f);
+        r.process(a.data(), b.data(), static_cast<int>(a.size()));
+        return *std::max_element(a.end() - kRate, a.end());
+    };
+    silence(20);
+    p.preDelayMs = 100.0f;
+    r.setParams(p);
+    const float ghost = silence(1);
+    CHECK(ghost < 1e-4f, "old sound played back at %f when the pre-delay is raised from 0", ghost);
 }
 
 static void testWavRoundTripAndRender(const std::string& dir) {
@@ -1104,6 +1130,7 @@ int main(int argc, char** argv) {
     testSampleEdits();
     testCompressor();
     testReverbTail();
+    testReverbPreDelayBackFromZero();
     testWavRoundTripAndRender(dir);
     testRenderLeavesTheLiveSongAlone(dir);
     testMonoOutput(dir);

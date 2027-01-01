@@ -128,16 +128,13 @@ public:
     void process(float* l, float* r, int frames) {
         const int pdSize = static_cast<int>(preDelay_[0].size());
         for (int i = 0; i < frames; ++i) {
-            float inL = l[i], inR = r[i];
-            if (preDelayFrames_ > 0) {
-                const int readPos = (preDelayPos_ - preDelayFrames_ + pdSize) % pdSize;
-                preDelay_[0][preDelayPos_] = inL;
-                preDelay_[1][preDelayPos_] = inR;
-                inL = preDelay_[0][readPos];
-                inR = preDelay_[1][readPos];
-                preDelayPos_ = (preDelayPos_ + 1) % pdSize;
-            }
-            const float input = (inL + inR) * kFixedGain;
+            // Fed even without pre-delay: left aside at 0, the line kept the sound of that moment, and
+            // played it back through the reverb as soon as the pre-delay was raised again.
+            const int readPos = (preDelayPos_ - preDelayFrames_ + pdSize) % pdSize;
+            preDelay_[0][preDelayPos_] = l[i];
+            preDelay_[1][preDelayPos_] = r[i];
+            const float input = (preDelay_[0][readPos] + preDelay_[1][readPos]) * kFixedGain;
+            preDelayPos_ = (preDelayPos_ + 1) % pdSize;
             float outL = 0.0f, outR = 0.0f;
             for (int c = 0; c < kNumCombs; ++c) {
                 outL += combs_[0][c].process(input);
