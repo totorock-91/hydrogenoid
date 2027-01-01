@@ -932,3 +932,25 @@ connue (base OSV), aucun secret dans l'historique.
   que celui de la CI.
 - Version **0.8.4** (versionCode 26). Java du paquet Windows : 21.0.13.1+2, toujours le plus récent des
   Temurin 21.
+
+## 2027-01-01 — Dernières parties jamais relues, version 0.8.5
+
+> fais une review technique complète […]
+
+La revue du 26 décembre n'avait pas relu en détail les effets (`fx.h`), le routage MIDI (`MidiControl.kt`) et
+l'interface (`ui/`). C'est fait, en entier. Le routage MIDI n'a rien montré ; le reste, quatre défauts.
+
+- **Pré-délai de la réverbération** : sa ligne à retard n'était alimentée que si le pré-délai dépassait 0. Ramené
+  à 0, elle gardait le son de ce moment-là, rejoué dès que le curseur remontait : niveau 0,54 mesuré après
+  20 s de silence. Elle est maintenant toujours alimentée ; sans pré-délai, le son ne change pas.
+- **WAV flottant abîmé** : les valeurs qui ne sont pas des nombres passaient du fichier au mixage. Une seule, avec
+  la réverbération, rendait invalides 45 741 valeurs sur 48 000 dans la première seconde. Au-delà de 10 000
+  (le plein niveau vaut 1), une valeur est lue comme du silence, comme les infinis.
+- **Enveloppe de l'éditeur d'échantillons** : `rememberUpdatedState` n'est à jour qu'à l'image suivante, et une
+  souris envoie plusieurs mouvements par image. Un geste qui change l'ordre des points doit garder sa propre
+  liste. Les repères de la forme d'onde n'ont pas ce défaut : ils sont désignés par leur nom, pas par leur rang.
+- **Singulier** : « 1 mesures » s'affichait à chaque nouvelle chanson.
+- **Pas vérifié** : un vrai téléphone, la DR-101, une vraie carte son, et ce que chaque sortie audio fait
+  entendre de valeurs invalides.
+- Version **0.8.5** (versionCode 27). Java du paquet Windows : 21.0.13.1+2, toujours le plus récent des
+  Temurin 21.

@@ -11,7 +11,7 @@ PC (Linux, Windows), avec une interface pensée pour le tactile.
 
 ### Android (Android 7 ou plus récent ; pensé pour un Redmi Note 10 5G sous Android 13)
 
-1. Copiez `Hydrogenoid-0.8.4-android.apk` sur le téléphone (câble USB, mail, cloud…).
+1. Copiez `Hydrogenoid-0.8.5-android.apk` sur le téléphone (câble USB, mail, cloud…).
 2. Ouvrez-le depuis le gestionnaire de fichiers. Android demande d'autoriser l'installation
    d'applications de cette source : acceptez (Paramètres › Applications › Accès spéciaux ›
    Installer des applications inconnues, sur MIUI).
@@ -45,7 +45,7 @@ ligne** (§ 8), quand vous les demandez.
 ### Linux (dont Bazzite)
 
 ```sh
-tar -xzf Hydrogenoid-0.8.4-linux-x64.tar.gz
+tar -xzf Hydrogenoid-0.8.5-linux-x64.tar.gz
 ./Hydrogenoid/installer.sh          # facultatif : copie dans ~/.local/opt + entrée de menu
 ./Hydrogenoid/bin/Hydrogenoid       # ou lancer depuis le menu des applications
 ```
@@ -57,7 +57,7 @@ l'onglet **Kit** avec la mention « Hydrogen ».
 
 ### Windows
 
-Décompressez `Hydrogenoid-0.8.4-windows-x64.zip`, puis double-cliquez sur
+Décompressez `Hydrogenoid-0.8.5-windows-x64.zip`, puis double-cliquez sur
 `Hydrogenoid\Hydrogenoid.bat`. Données : `%APPDATA%\Hydrogenoid`.
 
 ---
@@ -328,7 +328,7 @@ exports, téléchargements de kits, erreurs, décrochages audio, et plantages é
 
 ---
 
-## 12. Limites connues de la version 0.8.4
+## 12. Limites connues de la version 0.8.5
 
 - Zoom en pinçant : essayé avec des doigts simulés, pas encore sur un vrai téléphone.
 - Éditeur d'échantillon : l'étirement Rubber Band d'Hydrogen n'est ni proposé ni joué (signalé

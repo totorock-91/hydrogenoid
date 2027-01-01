@@ -5,6 +5,26 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), num
 [SemVer](https://semver.org/lang/fr/). Le journal des échanges et des décisions est dans
 [docs/historique.md](docs/historique.md).
 
+## [0.8.5] - 2027-01-01
+
+Défauts trouvés en relisant les parties du code qui ne l'avaient encore jamais été en détail (effets, MIDI,
+interface), chacun reproduit puis couvert par un test. S'installe par-dessus la 0.8.4, sans rien perdre.
+
+### Corrigé
+
+- **Réverbération : un bout de l'ancien son revenait** quand on baissait le pré-délai à 0 pendant la
+  lecture, puis qu'on le remontait.
+- **Un WAV 32 bits flottant abîmé rendait toute la sortie invalide**, les autres instruments compris, et
+  pendant une à deux secondes à chaque frappe si la piste avait de la réverbération. Les valeurs abîmées
+  sont maintenant lues comme du silence.
+- **Éditeur d'échantillons** : en glissant vite un point d'enveloppe par-dessus un autre, à la souris, on
+  attrapait cet autre point, qui perdait sa place et sa hauteur.
+- « 1 mesure » au singulier, dans l'écran Chanson et la fenêtre d'export.
+
+### Modifié
+
+- Tests : 2 de plus (121 en tout), et 10 vérifications de plus pour le moteur.
+
 ## [0.8.4] - 2026-12-26
 
 Défauts trouvés par une revue technique complète, chacun reproduit puis couvert par un test. S'installe
